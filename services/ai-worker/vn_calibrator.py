@@ -90,10 +90,14 @@ def load_vn_calibrator(models_dir: str) -> bool:
     if _CACHE["loaded"]:
         return _CACHE["model_hw"] is not None
 
-    model_path = os.path.join(models_dir, "anth_calib_net_vn.pt")
+    candidates = [
+        os.path.join(models_dir, "anth_calib_net_vn.pt"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "anth_calib_net_vn.pt"),
+    ]
+    model_path = next((p for p in candidates if os.path.exists(p)), None)
     _CACHE["loaded"] = True
-    if not os.path.exists(model_path):
-        _CACHE["error"] = f"Không tìm thấy {model_path}"
+    if not model_path:
+        _CACHE["error"] = f"Không tìm thấy anth_calib_net_vn.pt tại {candidates}"
         return False
 
     try:
