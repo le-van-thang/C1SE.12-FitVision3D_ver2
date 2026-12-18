@@ -357,6 +357,37 @@ class EmailService {
   }
 
   private async sendMail(to: string, subject: string, html: string): Promise<boolean> {
+    // 1. Prefer Brevo HTTPS API (port 443 — never blocked on Render Free tier)
+    const brevoApiKey = process.env.BREVO_API_KEY?.trim();
+    if (brevoApiKey) {
+      try {
+        const senderEmail = env.SMTP_USER || process.env.SMTP_USER || 'no-reply@fitvision3d.com';
+        const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: {
+            'accept': 'application/json',
+            'api-key': brevoApiKey,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            sender: { name: 'FitVision 3D', email: senderEmail },
+            to: [{ email: to }],
+            subject,
+            htmlContent: html,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (resp.ok) {
+          console.log(`✅ [EmailService] Sent via Brevo HTTPS API to ${to}`);
+          return true;
+        }
+        const errText = await resp.text();
+        console.error(`❌ [EmailService] Brevo API error (${resp.status}): ${errText}`);
+      } catch (err: any) {
+        console.error(`❌ [EmailService] Brevo API failed:`, err?.message || err);
+      }
+    }
+
     if (!this.transporter) {
       this.initTransporter();
     }

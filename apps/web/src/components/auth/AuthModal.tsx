@@ -452,8 +452,8 @@ export const AuthModal: React.FC = () => {
       setFullName('');
       setShowPassword(false);
       setWebsiteTrap('');
-      setSuccessMessage(t('authW1.successRegister'));
-      setOtpCode('');
+      setSuccessMessage(res.devOtp && res.message ? res.message : t('authW1.successRegister'));
+      setOtpCode(res.devOtp || '');
       setResetOtpUnlocked(false);
       setResendCooldown(60);
       openVerifyEmail(res.email || email);

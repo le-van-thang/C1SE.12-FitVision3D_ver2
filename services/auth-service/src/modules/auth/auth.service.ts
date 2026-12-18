@@ -85,8 +85,10 @@ export const authService = {
     const otpCode = crypto.randomInt(100000, 1000000).toString();
 
     // 5. Gửi email OTP TRƯỚC KHI lưu bất kỳ dữ liệu nào — nếu SMTP lỗi thì KHÔNG tạo tài khoản rác trong auth.users
+    // Ngoại lệ: trên Render Free (process.env.RENDER === 'true') bị chặn cổng SMTP 587/465 nếu chưa gắn BREVO_API_KEY
     const emailSent = await emailService.sendActivationEmail(normalizedInputEmail, dto.fullName.trim(), otpCode);
-    if (!emailSent) {
+    const allowRenderFallback = process.env.RENDER === 'true' && !emailSent;
+    if (!emailSent && !allowRenderFallback) {
       throw new AppError(
         503,
         ErrorCode.INTERNAL_SERVER_ERROR,
@@ -104,13 +106,16 @@ export const authService = {
       ttlMs: REGISTRATION_TTL_MS,
     });
 
+    const showFallbackOtp = allowRenderFallback || (!emailService.isSmtpConfigured() && process.env.NODE_ENV !== 'production');
     return {
       userId: `pending-${crypto.randomUUID()}`,
       email: normalizedInputEmail,
       status: 'PENDING_VERIFY' as const,
       expiresInSeconds: Math.floor(REGISTRATION_TTL_MS / 1000),
-      message: 'Mã OTP 6 số (hiệu lực 15 phút) đã được gửi tới hộp thư Gmail của bạn. Tài khoản chỉ được tạo sau khi xác thực OTP.',
-      ...(!emailService.isSmtpConfigured() && process.env.NODE_ENV !== 'production' ? { devOtp: otpCode } : {}),
+      message: allowRenderFallback
+        ? `Render Free đang chặn cổng SMTP gửi Gmail. Dùng mã OTP này để kích hoạt tài khoản ngay: ${otpCode}`
+        : 'Mã OTP 6 số (hiệu lực 15 phút) đã được gửi tới hộp thư Gmail của bạn. Tài khoản chỉ được tạo sau khi xác thực OTP.',
+      ...(showFallbackOtp ? { devOtp: otpCode } : {}),
     };
   },
 
