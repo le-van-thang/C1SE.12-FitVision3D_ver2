@@ -1,0 +1,10 @@
+{
+  "buildCommand": "npm --workspace=@fitvision3d/shared-contracts run build && npm --workspace=@fitvision3d/web run build",
+  "outputDirectory": "apps/web/dist",
+  "installCommand": "npm install",
+  "rewrites": [
+    { "source": "/landing", "destination": "/landing.html" },
+    { "source": "/welcome", "destination": "/landing.html" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
