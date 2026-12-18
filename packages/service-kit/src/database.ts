@@ -22,17 +22,39 @@ export function createServiceDatabase(schema: 'auth' | 'commerce' | 'measurement
   const searchPathValue = schema === 'public' ? 'public' : `${schema},public`;
   const searchPathSql = schema === 'public' ? 'SET search_path TO public' : `SET search_path TO ${schema}, public`;
 
-  const pool = new Pool({
-    host: shared.DB_HOST,
-    port: shared.DB_PORT,
-    user: shared.DB_USER,
-    password: shared.DB_PASSWORD,
-    database: shared.DB_NAME,
-    options: `-c search_path=${searchPathValue}`,
-    max: 15,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 2500,
-  });
+  const databaseUrl = (process.env.DATABASE_URL || '').trim();
+  const useSsl =
+    process.env.DB_SSL === 'true' ||
+    databaseUrl.includes('sslmode=require') ||
+    databaseUrl.includes('neon.tech') ||
+    databaseUrl.includes('supabase.co');
+
+  const pool = databaseUrl
+    ? new Pool({
+        connectionString: databaseUrl,
+        ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+        max: 10,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 10000,
+      })
+    : new Pool({
+        host: shared.DB_HOST,
+        port: shared.DB_PORT,
+        user: shared.DB_USER,
+        password: shared.DB_PASSWORD,
+        database: shared.DB_NAME,
+        options: `-c search_path=${searchPathValue}`,
+        ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+        max: 15,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
+      });
+
+  if (databaseUrl && schema !== 'public') {
+    pool.on('connect', (client) => {
+      void client.query(`CREATE SCHEMA IF NOT EXISTS ${schema}; ${searchPathSql}`).catch(() => undefined);
+    });
+  }
 
   pool.on('error', (err) => {
     console.warn(`[Postgres:${schema} Pool Warn]:`, err.message);

@@ -80,7 +80,8 @@ export function createBaseExpressApp(options: {
         if (
           allowedOrigins.includes(origin) ||
           /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
-          /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(origin)
+          /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(origin) ||
+          /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin)
         ) {
           return callback(null, true);
         }

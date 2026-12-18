@@ -1,0 +1,40 @@
+# ==============================================================================
+# Dockerfile.render-all: FitVision 3D All-in-One Free Backend for Render.com
+# Chạy gọn cả 4 Node.js services (auth 5001, commerce 5002, measurement 5003,
+# api-gateway trên $PORT) trong 1 Web Service Free duy nhất + kết nối Neon DB
+# & Hugging Face Space AI Worker.
+# ==============================================================================
+FROM node:22-slim
+
+WORKDIR /app
+
+COPY package.json package-lock.json* ./
+COPY packages/shared-contracts ./packages/shared-contracts
+COPY packages/service-kit ./packages/service-kit
+COPY services/api-gateway/package.json ./services/api-gateway/package.json
+COPY services/auth-service/package.json ./services/auth-service/package.json
+COPY services/commerce-service/package.json ./services/commerce-service/package.json
+COPY services/measurement-assistant-service/package.json ./services/measurement-assistant-service/package.json
+
+RUN npm install --no-audit --no-fund
+
+COPY services/api-gateway ./services/api-gateway
+COPY services/auth-service ./services/auth-service
+COPY services/commerce-service ./services/commerce-service
+COPY services/measurement-assistant-service ./services/measurement-assistant-service
+COPY database ./database
+
+RUN npm --workspace=@fitvision3d/shared-contracts run build \
+  && npm --workspace=@fitvision3d/service-kit run build \
+  && npm --workspace=@fitvision3d/auth-service run build \
+  && npm --workspace=@fitvision3d/commerce-service run build \
+  && npm --workspace=@fitvision3d/measurement-assistant-service run build \
+  && npm --workspace=@fitvision3d/api-gateway run build
+
+COPY infra/start-render-all.sh /app/start-render-all.sh
+RUN chmod +x /app/start-render-all.sh
+
+ENV NODE_ENV=production
+EXPOSE 10000
+
+CMD ["/app/start-render-all.sh"]

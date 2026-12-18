@@ -1,0 +1,46 @@
+# ==============================================================================
+# Dockerfile.hf: FitVision 3D AI Worker cho Hugging Face Spaces (Free 16GB RAM)
+# Chạy SMPLer-X + Keypoint R-CNN + AnthCalibNet v3 Dual-Head trên cổng 7860
+# ==============================================================================
+FROM python:3.10-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+ENV MPLBACKEND=Agg
+ENV HOME=/tmp
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    git \
+    curl \
+    libgl1 \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libxrender1 \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir "pip<24.1" "setuptools==65.5.1" "wheel" "cython<3.0.0" "numpy==1.23.5" "typing-extensions==4.9.0"
+
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu \
+    torch==2.0.1+cpu torchvision==0.15.2+cpu \
+    && pip install --no-cache-dir https://download.openmmlab.com/mmcv/dist/cpu/torch2.0.0/mmcv_full-1.7.2-cp310-cp310-manylinux1_x86_64.whl
+
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir "numpy==1.23.5" gradio_client
+
+COPY . /app
+
+RUN pip install --no-cache-dir -e /app/main/transformer_utils --no-build-isolation \
+    && pip install --no-cache-dir -e /app/data/SHAPY/mesh-mesh-intersection --no-build-isolation \
+    && pip install --no-cache-dir "numpy==1.23.5" \
+    && mkdir -p /app/pretrained_models /app/common/utils/human_model_files /app/output \
+    && chmod -R 777 /app/pretrained_models /app/common/utils/human_model_files /app/output
+
+EXPOSE 7860
+
+CMD ["sh", "-c", "python download_models.py --download && exec uvicorn app:app --host 0.0.0.0 --port 7860"]
