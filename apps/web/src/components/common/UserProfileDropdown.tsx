@@ -113,10 +113,14 @@ export const UserProfileDropdown: React.FC<{ variant?: 'light' | 'dark' }> = ({ 
         >
           {initial}
         </div>
-        <span style={{ fontWeight: 600, color: isLight ? '#1C1917' : '#FFFFFF', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span
+          className="max-w-[68px] sm:max-w-[140px] truncate"
+          style={{ fontWeight: 600, color: isLight ? '#1C1917' : '#FFFFFF', whiteSpace: 'nowrap' }}
+        >
           {currentUser.full_name}
         </span>
         <span
+          className="hidden sm:inline-block"
           style={{
             padding: '2px 8px',
             borderRadius: 20,
@@ -142,6 +146,7 @@ export const UserProfileDropdown: React.FC<{ variant?: 'light' | 'dark' }> = ({ 
             right: 0,
             top: 'calc(100% + 8px)',
             width: 300,
+            maxWidth: 'calc(100vw - 24px)',
             background: isLight ? '#FFFFFF' : '#11191E',
             border: isLight ? '1px solid #E7E5E4' : '1px solid rgba(255, 255, 255, 0.12)',
             borderRadius: 16,

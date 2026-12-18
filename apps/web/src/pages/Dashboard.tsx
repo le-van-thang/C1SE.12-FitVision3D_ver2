@@ -18,6 +18,7 @@ import {
   Lock,
   Sparkles,
   ArrowLeft,
+  ShoppingBag,
 } from "lucide-react";
 import { Navbar } from "../components/common/Navbar";
 import { LoginRequiredDialog } from "../components/common/LoginRequiredDialog";
@@ -93,6 +94,7 @@ export const Dashboard: React.FC = () => {
   const [audit, setAudit] = useState<SystemAuditLog | null>(null);
   const [processing, setProcessing] = useState(false);
   const [isLiveBackend, setIsLiveBackend] = useState(false);
+  const [calibrationMode, setCalibrationMode] = useState<"with_hw" | "image_only" | "raw" | null>(null);
   const [executionTime, setExecutionTime] = useState(1.25);
   const [tab, setTab] = useState<Tab>("capture");
   const [activeMetric, setActiveMetric] = useState<MetricKey>("chest_circ_cm");
@@ -147,6 +149,7 @@ export const Dashboard: React.FC = () => {
       height_cm?: number;
       weight_kg?: number;
       gender: "male" | "female" | "neutral";
+      region?: "vn_asia" | "international";
     }) => {
       if (!isAuthenticated || !currentUser?.id) {
         setLockedFeature(t("app.dash.featMeasure", "Đo 3D với Model AI SMPLer-X"));
@@ -273,6 +276,12 @@ export const Dashboard: React.FC = () => {
         setBiometric(newBiometric);
         setGarmentRec(res.garment_size_recommendations);
         setIsLiveBackend(Boolean(res.is_live_backend));
+        const rawMode = res.calibration_info?.mode;
+        setCalibrationMode(
+          rawMode === "with_hw" || rawMode === "image_only" || rawMode === "raw"
+            ? rawMode
+            : null
+        );
         setExecutionTime(res.execution_time_seconds || elapsed);
         if (!res.is_live_backend && res.fallback_reason) {
           showGlobalToast({
@@ -343,27 +352,43 @@ export const Dashboard: React.FC = () => {
     setMesh(null);
     setBiometric(null);
     setGarmentRec(null);
+    setCalibrationMode(null);
     setAudit(null);
     setTab("capture");
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5] text-[#14161A] font-sans flex flex-col antialiased selection:bg-blue-100 selection:text-blue-900">
+    <div className="min-h-[100dvh] bg-[#F7F7F5] text-[#14161A] font-sans flex flex-col antialiased selection:bg-blue-100 selection:text-blue-900 overflow-x-hidden">
       <Navbar />
 
-      <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-20 lg:pb-8" id="dashboard-main">
-        {/* Top Header & Audit Badges (Sáng sủa, thời thượng, tương phản cao) */}
-        <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-5 border-b-2 border-slate-200">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-tight">
-              {t("app.dash.title", "Phòng Đo Nhân Trắc Học 3D")}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 font-medium mt-1">
-              {t("app.dash.sub", "Trích xuất số đo may mặc 3D tự động từ 1 ảnh chụp di động theo chuẩn quốc tế ISO 8559-1:2017.")}
-            </p>
+      <main
+        className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-8"
+        id="dashboard-main"
+      >
+        {/* Top Header & Audit Badges — Ultra-compact on Mobile, Full Editorial on Desktop */}
+        <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 mb-3 sm:mb-6 pb-3 sm:pb-5 border-b border-slate-200 sm:border-b-2">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h1 className="text-lg sm:text-3xl font-black text-slate-900 tracking-tight leading-tight">
+                {t("app.dash.title", "Phòng Đo Nhân Trắc Học 3D")}
+              </h1>
+              <p className="hidden sm:block text-xs sm:text-sm text-slate-600 font-medium mt-1">
+                {t("app.dash.sub", "Trích xuất số đo may mặc 3D tự động từ 1 ảnh chụp di động theo chuẩn quốc tế ISO 8559-1:2017.")}
+              </p>
+            </div>
+            {measurement && (
+              <button
+                type="button"
+                onClick={resetAll}
+                className="sm:hidden inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 shrink-0 cursor-pointer"
+              >
+                <RotateCcw size={12} strokeWidth={2.4} />
+                <span>Đo lại</span>
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="hidden sm:flex items-center gap-2.5 flex-wrap">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-900 border-2 border-emerald-300 shadow-2xs">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -400,6 +425,32 @@ export const Dashboard: React.FC = () => {
               </button>
             )}
           </div>
+        </div>
+
+        {/* Mobile Segmented Control for switching Capture / 3D Mesh / ISO Metrics cleanly */}
+        <div className="lg:hidden mb-3 p-1 rounded-2xl bg-slate-200/80 grid grid-cols-3 gap-1 no-print">
+          {(
+            [
+              ["capture", "Quét / Chụp", ScanLine],
+              ["mesh", "Mẫu 3D", Box],
+              ["metrics", "Số đo", ListChecks],
+            ] as const
+          ).map(([k, label, Icon]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setTab(k)}
+              id={`tab-${k}`}
+              className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                tab === k
+                  ? "bg-white text-blue-600 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Icon size={14} strokeWidth={2.2} />
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
 
         {/* 3-Column Studio Grid (3 cột bằng nhau 1/3 - 1/3 - 1/3 & cao đều nhau) */}
@@ -445,7 +496,7 @@ export const Dashboard: React.FC = () => {
                 </span>
               </div>
 
-              <div className="flex-1 min-h-[560px] rounded-2xl overflow-hidden relative z-0 isolate border-2 border-slate-900 bg-slate-950 shadow-inner">
+              <div className="flex-1 h-[52dvh] min-h-[340px] lg:h-auto lg:min-h-[560px] rounded-2xl overflow-hidden relative z-0 isolate border-2 border-slate-900 bg-slate-950 shadow-inner">
                 <MannequinViewer
                   meshParams={mesh}
                   measurement={locked ? null : measurement}
@@ -513,6 +564,7 @@ export const Dashboard: React.FC = () => {
                   activeMetric={activeMetric}
                   onSelectMetric={setActiveMetric}
                   isLiveBackend={isLiveBackend}
+                  calibrationMode={calibrationMode}
                 />
 
                 {/* Quick Actions */}
@@ -606,31 +658,44 @@ export const Dashboard: React.FC = () => {
         }}
       />
 
-      {/* Mobile Bottom Tab Navigation */}
+      {/* Native-Style Mobile App Bottom Navigation Bar (Jump to Store / 3D Scan / Try-On / Size Charts) */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] grid grid-cols-3 no-print"
-        aria-label="View selector"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] grid grid-cols-4 no-print"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        aria-label="App navigation"
       >
-        {(
-          [
-            ["capture", t("app.dash.tabUpload", "Tải ảnh"), ScanLine],
-            ["mesh", t("app.dash.tabMesh", "Mẫu 3D"), Box],
-            ["metrics", t("app.dash.tabMetrics", "Số đo"), ListChecks],
-          ] as const
-        ).map(([k, label, Icon]) => (
-          <button
-            key={k}
-            type="button"
-            className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold transition-colors cursor-pointer ${
-              tab === k ? "text-blue-600 bg-blue-50/70" : "text-slate-500 hover:text-slate-800"
-            }`}
-            onClick={() => setTab(k)}
-            id={`tab-${k}`}
-          >
-            <Icon size={18} strokeWidth={1.8} />
-            <span>{label}</span>
-          </button>
-        ))}
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
+        >
+          <ShoppingBag size={18} strokeWidth={1.9} />
+          <span>Sàn Đồ</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("capture")}
+          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-black text-blue-600 bg-blue-50/70 cursor-pointer"
+        >
+          <ScanLine size={18} strokeWidth={2.2} />
+          <span>Đo 3D</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/?openStudio=1")}
+          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
+        >
+          <Sparkles size={18} strokeWidth={1.9} />
+          <span>Thử Đồ</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/size-charts")}
+          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
+        >
+          <Table2 size={18} strokeWidth={1.9} />
+          <span>Bảng Size</span>
+        </button>
       </nav>
     </div>
   );

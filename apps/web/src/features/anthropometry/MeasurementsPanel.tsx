@@ -83,6 +83,7 @@ export interface MeasurementsPanelProps {
   onSelectMetric?: (key: MetricKey) => void;
   id?: string;
   isLiveBackend?: boolean;
+  calibrationMode?: "with_hw" | "image_only" | "raw" | null;
 }
 
 export const MeasurementsPanel: React.FC<MeasurementsPanelProps> = ({
@@ -92,29 +93,54 @@ export const MeasurementsPanel: React.FC<MeasurementsPanelProps> = ({
   onSelectMetric,
   id = "measurements-panel",
   isLiveBackend = false,
+  calibrationMode = null,
 }) => {
   const { t } = useI18n();
   const conf = measurement?.extraction_confidence;
 
   return (
     <section id={id} aria-label={t("meas.title", "Bảng Số Đo ISO 8559")}>
-      <div className="flex items-center justify-between pb-3 border-b-2 border-slate-100 mb-3">
-        <div>
+      <div className="flex items-center justify-between gap-2 pb-3 border-b-2 border-slate-100 mb-3">
+        <div className="min-w-0">
           <h2 className="text-xs font-black uppercase text-slate-900 tracking-wider">
             {t("meas.title", "SỐ ĐO ISO 8559-1")}
           </h2>
           {measurement && (
             <div className="text-[10px] font-bold text-blue-600 mt-0.5 flex items-center gap-1">
-              <span>{isLiveBackend ? t("dashx.sourceModel", "Mô hình SMPLer-X") : t("dashx.sourceFormula", "Giải tích ISO 8559")}</span>
+              <span>
+                {isLiveBackend
+                  ? calibrationMode === "image_only"
+                    ? "SMPLer-X + Head B (Chỉ Ảnh)"
+                    : calibrationMode === "with_hw"
+                    ? "SMPLer-X + AnthCalibNet VN"
+                    : t("dashx.sourceModel", "Mô hình SMPLer-X")
+                  : t("dashx.sourceFormula", "Giải tích ISO 8559")}
+              </span>
             </div>
           )}
         </div>
-        {conf != null && (
-          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">
-            {t("meas.confidence", "Độ tin cậy: {p}%").replace("{p}", (conf * 100).toFixed(0))}
+        {calibrationMode === "image_only" ? (
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap shrink-0">
+            Đo nhanh Chỉ Ảnh (±3.1 cm)
           </span>
+        ) : calibrationMode === "with_hw" ? (
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 whitespace-nowrap shrink-0">
+            Hiệu chuẩn VN (±1.3 cm)
+          </span>
+        ) : (
+          conf != null && (
+            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 whitespace-nowrap shrink-0">
+              {t("meas.confidence", "Độ tin cậy: {p}%").replace("{p}", (conf * 100).toFixed(0))}
+            </span>
+          )
         )}
       </div>
+
+      {calibrationMode === "image_only" && measurement && (
+        <div className="mb-2.5 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[10.5px] font-medium text-amber-900 leading-snug">
+          Đang dùng <strong>Chế độ Chỉ Ảnh (0 nhập tay)</strong>. Nhập thêm Chiều cao &amp; Cân nặng để đạt độ chính xác may đo <strong>±1.3 cm</strong>.
+        </div>
+      )}
 
       <div className="space-y-1">
         <MetricRow

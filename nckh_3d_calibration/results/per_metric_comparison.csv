@@ -1,0 +1,12 @@
+Metric,Raw_ImageOnly_MAE_cm,HeadB_ImageOnly_MAE_cm,Raw_WithHW_MAE_cm,HeadA_WithHW_MAE_cm
+Chest,19.91,5.22,8.59,1.48
+Waist,14.04,6.8,3.02,2.21
+Hip,6.25,5.37,4.84,1.0
+Shoulder,1.66,1.51,2.11,1.21
+Sleeve,8.48,1.73,5.85,1.23
+Bicep,3.66,2.24,0.67,0.63
+Wrist,1.23,0.73,0.59,0.39
+Thigh,6.61,3.98,1.43,1.91
+Calf,3.32,2.98,1.27,1.43
+Ankle,2.27,2.83,1.87,0.98
+Inseam,3.9,1.83,1.94,1.65

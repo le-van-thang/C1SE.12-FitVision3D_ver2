@@ -52,18 +52,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
 
   return (
     <>
-      <header className="h-16 px-4 sm:px-8 border-b border-white/10 bg-[#14171C] text-white shadow-sm sticky top-0 z-50 flex items-center justify-between no-print select-none" id="app-navbar">
+      <header className="h-14 sm:h-16 px-3 sm:px-8 border-b border-white/10 bg-[#14171C] text-white shadow-sm sticky top-0 z-50 flex items-center justify-between gap-2 no-print select-none" id="app-navbar">
         {/* Left: Brand Logo (Admin stays inside /admin; others go to storefront) */}
-        <div className="flex items-center gap-3">
-          <Link to={isAdmin ? '/admin' : '/'} className="flex items-center gap-2.5" id="brand-link">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-sm">
-              <Scissors size={18} strokeWidth={2.2} />
+        <div className="flex items-center gap-2 min-w-0 shrink">
+          <Link to={isAdmin ? '/admin' : '/'} className="flex items-center gap-2 min-w-0" id="brand-link">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-sm shrink-0">
+              <Scissors size={16} strokeWidth={2.2} />
             </div>
-            <div className="flex flex-col">
-              <span className="font-black text-base tracking-tight text-white leading-none uppercase">
+            <div className="flex flex-col min-w-0">
+              <span className="font-black text-sm sm:text-base tracking-tight text-white leading-none uppercase whitespace-nowrap">
                 FITVISION <span className="text-blue-400">3D</span>
               </span>
-              <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-slate-400 mt-0.5">
+              <span className="hidden sm:block text-[9px] font-mono font-bold uppercase tracking-wider text-slate-400 mt-0.5 whitespace-nowrap">
                 {isAdmin ? t('navW2.brandSubAdmin') : t('navW2.brandSubDefault')}
               </span>
             </div>
@@ -166,7 +166,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
         </nav>
 
         {/* Right: Language Switcher, Auth & Mobile Hamburger */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <LanguageSwitcher compact variant="dark" />
 
           {isAuthenticated ? (
@@ -175,10 +175,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
             <button
               type="button"
               onClick={openSignIn}
-              className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-black text-xs shadow-sm transition-all cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-black text-xs shadow-sm transition-all cursor-pointer whitespace-nowrap"
               id="nav-signin-btn"
             >
-              <LogIn size={15} strokeWidth={2.4} />
+              <LogIn size={14} strokeWidth={2.4} />
               <span>{t('app.nav.signIn', 'Đăng Nhập')}</span>
             </button>
           )}
@@ -186,7 +186,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="md:hidden p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 cursor-pointer"
+            className="md:hidden w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0"
             aria-label={t('navW2.toggleMobileNavAria')}
             aria-expanded={mobileMenuOpen}
             id="nav-mobile-toggle"
@@ -199,7 +199,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
         <nav
-          className="md:hidden bg-[#14171C] border-b border-white/15 px-4 py-3 flex flex-col gap-2 text-white shadow-lg sticky top-16 z-40 no-print"
+          className="md:hidden bg-[#14171C] border-b border-white/15 px-4 py-3 flex flex-col gap-2 text-white shadow-lg sticky top-14 z-40 no-print"
           aria-label={t('navW2.mobileNavAria')}
         >
           {!isAdmin && (

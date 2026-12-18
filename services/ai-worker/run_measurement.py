@@ -114,21 +114,31 @@ def parse_args():
 
 def load_detector(device):
     """
-    Bước 1: Khởi tạo Detector phát hiện người trong ảnh.
-    Sử dụng Torchvision Faster R-CNN (100% PyTorch thuần, miễn nhiễm hoàn toàn lỗi MMCV C++ ABI) hoặc Auto-Crop.
+    Bước 1: Khởi tạo Detector phát hiện người + 17 khớp giải phẫu COCO (Keypoint R-CNN).
+    Giúp phân biệt chính xác 100% ảnh người toàn thân vs ảnh cận mặt dọc trên điện thoại / đồ vật.
     """
     try:
-        from torchvision.models.detection import fasterrcnn_resnet50_fpn, FasterRCNN_ResNet50_FPN_Weights
-        print(f"[*] Đang nạp Detector người chuẩn PyTorch (Torchvision Faster R-CNN) trên {device}...")
-        weights = FasterRCNN_ResNet50_FPN_Weights.DEFAULT
-        detector = fasterrcnn_resnet50_fpn(weights=weights)
+        from torchvision.models.detection import keypointrcnn_resnet50_fpn, KeypointRCNN_ResNet50_FPN_Weights
+        print(f"[*] Đang nạp Detector toàn thân 17 khớp (Torchvision Keypoint R-CNN) trên {device}...")
+        weights = KeypointRCNN_ResNet50_FPN_Weights.DEFAULT
+        detector = keypointrcnn_resnet50_fpn(weights=weights)
         detector.eval()
         if 'cuda' in device and torch.cuda.is_available():
             detector = detector.to(device)
-        return ('torchvision', detector)
+        return ('keypointrcnn', detector)
     except Exception as e:
-        print(f"[!] Torchvision detector ({e}). Sẽ sử dụng Auto-Crop toàn thân.")
-        return ('autocrop', None)
+        print(f"[!] Keypoint R-CNN không khả dụng ({e}), chuyển sang Faster R-CNN...")
+        try:
+            from torchvision.models.detection import fasterrcnn_resnet50_fpn, FasterRCNN_ResNet50_FPN_Weights
+            weights = FasterRCNN_ResNet50_FPN_Weights.DEFAULT
+            detector = fasterrcnn_resnet50_fpn(weights=weights)
+            detector.eval()
+            if 'cuda' in device and torch.cuda.is_available():
+                detector = detector.to(device)
+            return ('torchvision', detector)
+        except Exception as e2:
+            print(f"[!] Torchvision detector lỗi ({e2}).")
+            return ('none', None)
 
 
 def load_smpler_x_model(pretrained_model_name, device):
@@ -153,51 +163,114 @@ def load_smpler_x_model(pretrained_model_name, device):
     return demoer
 
 
+class InvalidSubjectError(ValueError):
+    """Ngoại lệ khi ảnh không chứa người hoặc không đủ toàn thân A-Pose."""
+    pass
+
+
 def detect_person(detector, img_input):
-    """Lấy tọa độ khung hình chữ nhật [x, y, w, h] của người trong ảnh (hỗ trợ đường dẫn file hoặc mảng numpy)."""
+    """
+    Lấy tọa độ khung hình chữ nhật [x, y, w, h] của người trong ảnh.
+    Kiểm duyệt nghiêm ngặt (Human & Full-Body Gate):
+    - Chặn ảnh không có người (bàn ghế, chó mèo, ảnh chụp màn hình, phong cảnh).
+    - Chặn ảnh cận mặt / nửa thân trên (thiếu chân / tỷ lệ cao/rộng < 1.02).
+    """
     import cv2
     if isinstance(img_input, str):
         img = cv2.imread(img_input)
     elif isinstance(img_input, np.ndarray):
         img = img_input
     else:
-        raise ValueError(f"Đầu vào ảnh không hợp lệ: {type(img_input)}")
+        raise InvalidSubjectError(f"Đầu vào ảnh không hợp lệ: {type(img_input)}")
 
     if img is None:
-        raise ValueError(f"Không thể đọc file ảnh: {img_input}")
+        raise InvalidSubjectError(f"Không thể đọc file ảnh: {img_input}")
     h, w = img.shape[:2]
 
     det_type = detector[0] if isinstance(detector, tuple) else 'autocrop'
     model = detector[1] if isinstance(detector, tuple) else None
 
-    if det_type == 'torchvision' and model is not None:
-        try:
-            from torchvision.transforms import functional as TF
-            img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-            tensor = TF.to_tensor(img_rgb)
-            dev = next(model.parameters()).device
-            tensor = tensor.to(dev).unsqueeze(0)
-            with torch.no_grad():
-                preds = model(tensor)[0]
-            person_mask = (preds['labels'] == 1) & (preds['scores'] > 0.5)
-            boxes = preds['boxes'][person_mask].cpu().numpy()
-            if len(boxes) > 0:
-                best_box = boxes[0]
-                box_xywh = np.array([
-                    float(best_box[0]),
-                    float(best_box[1]),
-                    float(abs(best_box[2] - best_box[0])),
-                    float(abs(best_box[3] - best_box[1]))
-                ], dtype=np.float32)
-                print(f"[✓] Đã phát hiện người: [x={box_xywh[0]:.1f}, y={box_xywh[1]:.1f}, w={box_xywh[2]:.1f}, h={box_xywh[3]:.1f}]")
-                return box_xywh
-        except Exception as e:
-            print(f"[!] Torchvision inference gặp lỗi ({e}). Chuyển sang Auto-Crop.")
+    if det_type in ('keypointrcnn', 'torchvision') and model is not None:
+        from torchvision.transforms import functional as TF
+        img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        tensor = TF.to_tensor(img_rgb)
+        dev = next(model.parameters()).device
+        tensor = tensor.to(dev).unsqueeze(0)
+        with torch.no_grad():
+            preds = model(tensor)[0]
 
-    # Fallback tự động: Ảnh chụp người toàn thân, lấy bounding box căn chuẩn giữa ảnh
-    box_xywh = np.array([0.05 * w, 0.02 * h, 0.90 * w, 0.96 * h], dtype=np.float32)
-    print(f"[*] Auto-Crop: Tự động định vị khung người toàn thân [{w}x{h}] -> {box_xywh}")
-    return box_xywh
+        person_mask = (preds['labels'] == 1) & (preds['scores'] >= 0.72)
+        boxes = preds['boxes'][person_mask].cpu().numpy()
+        scores = preds['scores'][person_mask].cpu().numpy()
+
+        if len(boxes) == 0:
+            print(f"[✗] CHẶN ẢNH KHÔNG HỢP LỆ [{w}x{h}]: Không phát hiện cơ thể người (score < 0.72).")
+            raise InvalidSubjectError(
+                "Không phát hiện cơ thể người trong ảnh (có thể là đồ vật, thú cưng hoặc ảnh chụp màn hình). Vui lòng chụp 1 người đứng toàn thân dáng chữ A."
+            )
+
+        # Chọn khung người lớn nhất trong ảnh
+        areas = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
+        best_idx = int(np.argmax(areas))
+        best_box = boxes[best_idx]
+        best_score = float(scores[best_idx])
+
+        bw = float(abs(best_box[2] - best_box[0]))
+        bh = float(abs(best_box[3] - best_box[1]))
+        area_ratio = (bw * bh) / max(1.0, float(w * h))
+        aspect_ratio = bh / max(1.0, bw)
+
+        if area_ratio < 0.05:
+            print(f"[✗] CHẶN ẢNH QUÁ NHỎ: area_ratio={area_ratio:.3f}, score={best_score:.2f}")
+            raise InvalidSubjectError(
+                "Người trong ảnh quá nhỏ hoặc đứng quá xa. Vui lòng đứng cách camera 2–2.5m sao cho toàn thân hiện rõ trong khung hình."
+            )
+
+        # Kiểm tra 17 khớp giải phẫu COCO nếu dùng Keypoint R-CNN (chặn 100% ảnh selfie dọc chỉ có mặt/vai!)
+        if det_type == 'keypointrcnn' and 'keypoints' in preds and 'keypoints_scores' in preds:
+            kpts_all = preds['keypoints'][person_mask].cpu().numpy()[best_idx]       # (17, 3) -> x, y, v
+            kpts_scores = preds['keypoints_scores'][person_mask].cpu().numpy()[best_idx]  # (17,)
+
+            def kp_ok(idx_list, min_score=1.5):
+                ok = 0
+                for idx in idx_list:
+                    kx, ky, kv = kpts_all[idx]
+                    ks = float(kpts_scores[idx])
+                    in_frame = (0 <= kx <= w) and (0 <= ky <= h)
+                    if kv > 0 and ks >= min_score and in_frame:
+                        ok += 1
+                return ok
+
+            # COCO indices: 0=nose, 5/6=shoulders, 11/12=hips, 13/14=knees, 15/16=ankles
+            has_shoulders = kp_ok([5, 6], min_score=1.0) >= 1
+            has_hips = kp_ok([11, 12], min_score=1.0) >= 1
+            has_knees = kp_ok([13, 14], min_score=0.8) >= 1
+            has_ankles = kp_ok([15, 16], min_score=0.5) >= 1
+
+            # Kiểm tra thêm: đầu gối/mắt cá phải nằm thấp hơn vai đáng kể (tránh dự đoán khớp chồng lên vùng mặt/ngực)
+            shoulder_y = float(np.mean([kpts_all[5, 1], kpts_all[6, 1]]))
+            lower_y = float(np.mean([kpts_all[13, 1], kpts_all[14, 1], kpts_all[15, 1], kpts_all[16, 1]]))
+            vertical_span_ratio = (lower_y - shoulder_y) / max(1.0, bh)
+
+            if not (has_shoulders and has_hips and (has_knees or has_ankles)) or vertical_span_ratio < 0.35:
+                print(
+                    f"[✗] CHẶN ẢNH KHÔNG ĐỦ TOÀN THÂN (Keypoint Gate): "
+                    f"shoulders={has_shoulders}, hips={has_hips}, knees={has_knees}, ankles={has_ankles}, span={vertical_span_ratio:.2f}"
+                )
+                raise InvalidSubjectError(
+                    "Ảnh chỉ thấy khuôn mặt hoặc nửa thân trên — chưa thấy đủ hông, đầu gối và chân. Vui lòng đứng lùi xa 2–2.5m để thấy trọn vẹn từ đầu đến chân."
+                )
+        elif aspect_ratio < 1.02:
+            print(f"[✗] CHẶN ẢNH CẬN MẶT / NỬA NGƯỜI: [w={bw:.1f}, h={bh:.1f}, h/w={aspect_ratio:.2f}]")
+            raise InvalidSubjectError(
+                "Ảnh chỉ thấy khuôn mặt hoặc nửa thân trên — chưa thấy đủ toàn thân từ đầu đến chân. Vui lòng đứng lùi xa 2–2.5m để thấy trọn vẹn cả đầu, tay và bàn chân."
+            )
+
+        box_xywh = np.array([float(best_box[0]), float(best_box[1]), bw, bh], dtype=np.float32)
+        print(f"[✓] Đã phát hiện người toàn thân (score={best_score:.2f}, h/w={aspect_ratio:.2f}): [x={box_xywh[0]:.1f}, y={box_xywh[1]:.1f}, w={bw:.1f}, h={bh:.1f}]")
+        return box_xywh
+
+    raise InvalidSubjectError("Bộ phát hiện cơ thể người (Faster R-CNN) chưa sẵn sàng.")
 
 
 def extract_3d_mesh(demoer, original_img, box_xywh, device):

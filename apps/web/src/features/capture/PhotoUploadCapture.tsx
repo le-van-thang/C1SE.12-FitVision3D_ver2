@@ -19,7 +19,15 @@ import {
   HelpCircle,
   FileImage,
   Camera,
+  Globe2,
+  EyeOff,
+  Eye,
+  ShieldCheck,
+  Video,
 } from "lucide-react";
+import { ZeroStorageCameraModal, type ZeroStorageCaptureResult } from "./ZeroStorageCameraModal";
+
+export type BodyRegionProfile = "vn_asia" | "international";
 
 export interface PhotoUploadCaptureProps {
   onScan: (params: {
@@ -27,12 +35,14 @@ export interface PhotoUploadCaptureProps {
     height_cm?: number;
     weight_kg?: number;
     gender: "male" | "female" | "neutral";
+    region?: BodyRegionProfile;
   }) => void;
   isProcessing: boolean;
   requireBiometrics?: boolean;
   initialHeight?: number;
   initialWeight?: number;
   initialGender?: "male" | "female" | "neutral";
+  initialRegion?: BodyRegionProfile;
 }
 
 export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
@@ -42,12 +52,17 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
   initialHeight,
   initialWeight,
   initialGender = "male",
+  initialRegion = "vn_asia",
 }) => {
   const { t } = useI18n();
   const [frontImage, setFrontImage] = useState<{ file: File | Blob; url: string; name: string } | null>(null);
   const [height, setHeight] = useState<string>(initialHeight ? String(initialHeight) : "");
   const [weight, setWeight] = useState<string>(initialWeight ? String(initialWeight) : "");
   const [gender, setGender] = useState<"male" | "female" | "neutral">(initialGender);
+  const [region, setRegion] = useState<BodyRegionProfile>(initialRegion);
+  const [cameraOpen, setCameraOpen] = useState<boolean>(false);
+  const [privacyHidePreview, setPrivacyHidePreview] = useState<boolean>(true);
+  const [captureMeta, setCaptureMeta] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState<boolean>(false);
   const [dragActive, setDragActive] = useState<boolean>(false);
 
@@ -136,12 +151,54 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
   const handleFrontFile = (file: File) => {
     if (!file.type.startsWith("image/")) return;
     const url = URL.createObjectURL(file);
+    setCaptureMeta(null);
     setFrontImage((prev) => {
       if (prev?.url && prev.url.startsWith("blob:")) {
         URL.revokeObjectURL(prev.url);
       }
       return { file, url, name: file.name };
     });
+  };
+
+  const handleZeroStorageCapture = (result: ZeroStorageCaptureResult) => {
+    setCameraOpen(false);
+    setPrivacyHidePreview(result.privacyShieldUsed || privacyHidePreview);
+    const url = result.previewUrl ?? URL.createObjectURL(result.blob);
+    const modeLabel = result.mode === "video_best_frame" ? "Quay 3s · Khung nét nhất" : "Chụp HD trực tiếp";
+    setCaptureMeta(
+      `${modeLabel} · Nét ${result.quality.overallScore}/100${result.enhanced ? " · Đã làm nét AI" : ""}`
+    );
+    setFrontImage((prev) => {
+      if (prev?.url && prev.url.startsWith("blob:")) {
+        URL.revokeObjectURL(prev.url);
+      }
+      return {
+        file: result.blob,
+        url,
+        name: result.mode === "video_best_frame" ? "ram_video_best_frame.jpg" : "ram_hd_capture.jpg",
+      };
+    });
+
+    // Tự động kích hoạt đo 3D 1 chạm ngay trên RAM (không cần bấm thêm nếu không bắt buộc nhập H/W)
+    const parsedH = height.trim() ? parseFloat(height) : undefined;
+    const parsedW = weight.trim() ? parseFloat(weight) : undefined;
+    const validH =
+      parsedH !== undefined && Number.isFinite(parsedH) && parsedH >= 100 && parsedH <= 250
+        ? parsedH
+        : undefined;
+    const validW =
+      parsedW !== undefined && Number.isFinite(parsedW) && parsedW >= 30 && parsedW <= 250
+        ? parsedW
+        : undefined;
+    if (!requireBiometrics || (validH !== undefined && validW !== undefined)) {
+      onScan({
+        frontFile: result.blob,
+        height_cm: validH,
+        weight_kg: validW,
+        gender,
+        region,
+      });
+    }
   };
 
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -188,6 +245,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
       height_cm: finalHeight,
       weight_kg: finalWeight,
       gender,
+      region,
     });
   };
 
@@ -198,43 +256,99 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
           {validationError}
         </div>
       )}
-      {/* Upload Zone: Single Front A-Pose (SMPLer-X Standard) */}
-      <div>
-        <div className="flex items-center justify-between">
+      {/* Upload & Direct Zero-Storage Camera Zone */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
             <FileImage size={15} className="text-blue-600" />
             <span>{t("cap.frontLabel", "Ảnh toàn thân chính diện (A-Pose)")}</span>
             <span className="text-rose-500 font-black">*</span>
           </label>
+          <button
+            type="button"
+            onClick={() => setPrivacyHidePreview((v) => !v)}
+            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+              privacyHidePreview
+                ? "bg-indigo-50 text-indigo-800 border-indigo-300"
+                : "bg-slate-100 text-slate-600 border-slate-300"
+            }`}
+            title="Ẩn khuôn mặt & ảnh trên màn hình khi đo ở nơi công cộng / trung tâm thương mại"
+          >
+            {privacyHidePreview ? <EyeOff size={11} /> : <Eye size={11} />}
+            <span>{privacyHidePreview ? "Đang ẩn ảnh trên MH" : "Đang hiện ảnh"}</span>
+          </button>
         </div>
 
+        {/* Direct In-App Zero-Storage Camera Trigger (Chụp HD / Quay 3s — Không lưu vào máy) */}
+        <button
+          type="button"
+          disabled={isProcessing}
+          onClick={() => setCameraOpen(true)}
+          className="w-full py-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50"
+        >
+          <Camera size={15} />
+          <Video size={14} className="opacity-90" />
+          <span>{t("cap.openDirectCam", "Chụp / Quay Trực Tiếp (0 KB Lưu Máy)")}</span>
+        </button>
+
         {frontImage ? (
-          <div className="relative rounded-2xl overflow-hidden border-2 border-slate-300 bg-slate-100 h-60 flex items-center justify-center shadow-xs">
-            <img
-              src={frontImage.url}
-              alt="Front A-Pose Preview"
-              className="max-h-full max-w-full object-contain"
-            />
-            <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-slate-900/90 via-slate-900/40 to-transparent p-3 flex justify-between items-center gap-2 text-white">
-              <span className="text-xs font-mono font-bold truncate max-w-[140px]">
-                {frontImage.name}
+          <div className="relative rounded-2xl overflow-hidden border-2 border-slate-300 bg-slate-100 h-56 sm:h-60 flex items-center justify-center shadow-xs">
+            {privacyHidePreview ? (
+              <div className="w-full h-full bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white flex flex-col items-center justify-center p-5 text-center gap-2.5">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center text-indigo-300">
+                  <ShieldCheck size={24} />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-xs sm:text-sm font-black text-white">
+                    Ảnh đang xử lý kín trên RAM · Đã ẩn hiển thị
+                  </p>
+                  <p className="text-[11px] text-indigo-200/90 max-w-[260px] leading-snug">
+                    Chế độ Riêng tư nơi công cộng đang bật — người xung quanh không thấy mặt hay ảnh của bạn.
+                  </p>
+                </div>
+                {captureMeta && (
+                  <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                    {captureMeta}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <img
+                src={frontImage.url}
+                alt="Front A-Pose Preview"
+                className="max-h-full max-w-full object-contain"
+              />
+            )}
+            <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-slate-900/95 via-slate-900/60 to-transparent p-2.5 sm:p-3 flex justify-between items-center gap-2 text-white">
+              <span className="text-[11px] font-mono font-bold truncate max-w-[110px] sm:max-w-[140px]">
+                {privacyHidePreview ? "RAM_PROTECTED" : frontImage.name}
               </span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => frontInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-bold shadow-xs cursor-pointer transition-colors"
+                  onClick={() => setPrivacyHidePreview((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold cursor-pointer transition-colors"
                 >
-                  <Camera size={12} />
-                  <span>{t("cap.changePhoto", "Chụp / Đổi ảnh")}</span>
+                  {privacyHidePreview ? <Eye size={12} /> : <EyeOff size={12} />}
+                  <span>{privacyHidePreview ? "Xem" : "Ẩn"}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFrontImage(null)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold shadow-xs cursor-pointer transition-colors"
+                  onClick={() => frontInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                >
+                  <UploadCloud size={12} />
+                  <span>{t("cap.changePhoto", "Đổi ảnh")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFrontImage(null);
+                    setCaptureMeta(null);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-[11px] font-bold cursor-pointer transition-colors"
                 >
                   <Trash2 size={12} />
-                  <span>{t("cap.deletePhoto", "Xóa")}</span>
                 </button>
               </div>
               <input
@@ -245,7 +359,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
                 onChange={(e) => e.target.files?.[0] && handleFrontFile(e.target.files[0])}
               />
             </div>
-            <div className="absolute top-2 left-2 bg-emerald-600 text-white px-2.5 py-0.5 rounded-full text-xs font-bold flex items-center gap-1 shadow-sm">
+            <div className="absolute top-2 left-2 bg-emerald-600 text-white px-2.5 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 shadow-sm">
               <CheckCircle2 size={12} />
               <span>{t("cap.photoVerified", "Ảnh hợp lệ")}</span>
             </div>
@@ -322,6 +436,8 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
             </label>
             <input
               type="number"
+              inputMode="decimal"
+              step="0.1"
               min={100}
               max={250}
               placeholder={t('cameraW3.heightPlaceholder')}
@@ -340,6 +456,8 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
             </label>
             <input
               type="number"
+              inputMode="decimal"
+              step="0.1"
               min={30}
               max={250}
               placeholder={t('cameraW3.weightPlaceholder')}
@@ -393,6 +511,41 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
                   }`}
                 >
                   {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Hệ thể trạng / Khu vực: tách bạch VN/Châu Á (AnthCalibNet) vs Âu-Mỹ/Quốc tế (SMPLer-X gốc) */}
+        <div>
+          <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mb-1.5">
+            <Globe2 size={14} className="text-blue-600" />
+            <span>{t("cap.regionLabel", "Hệ thể trạng / Khu vực")}</span>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { id: "vn_asia", title: t("cap.regionVnAsia", "Việt Nam / Châu Á"), sub: "AnthCalibNet AI" },
+                { id: "international", title: t("cap.regionIntl", "Âu – Mỹ / Quốc tế"), sub: "SMPLer-X gốc" },
+              ] as const
+            ).map((item) => {
+              const isSel = region === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setRegion(item.id)}
+                  className={`py-2 px-2.5 rounded-xl text-left transition-all cursor-pointer ${
+                    isSel
+                      ? "bg-blue-600 text-white shadow-xs border-2 border-blue-600"
+                      : "bg-white text-slate-700 hover:bg-slate-100 border-2 border-slate-300"
+                  }`}
+                >
+                  <div className="text-xs font-black leading-tight">{item.title}</div>
+                  <div className={`text-[10px] font-medium mt-0.5 ${isSel ? "text-blue-100" : "text-slate-500"}`}>
+                    {item.sub}
+                  </div>
                 </button>
               );
             })}
@@ -464,6 +617,12 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
           </>
         )}
       </button>
+
+      <ZeroStorageCameraModal
+        isOpen={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCaptureComplete={handleZeroStorageCapture}
+      />
     </div>
   );
 };

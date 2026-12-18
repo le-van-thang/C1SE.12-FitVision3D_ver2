@@ -39,7 +39,8 @@ sys.path.insert(0, os.path.join(CURRENT_DIR, 'main', 'transformer_utils'))
 sys.path.insert(0, os.path.join(CURRENT_DIR, 'data'))
 sys.path.insert(0, os.path.join(CURRENT_DIR, 'common'))
 
-from run_measurement import load_detector, load_smpler_x_model, detect_person, extract_3d_mesh, compute_measurements
+from run_measurement import load_detector, load_smpler_x_model, detect_person, extract_3d_mesh, compute_measurements, InvalidSubjectError
+from vn_calibrator import load_vn_calibrator, apply_regional_calibration, normalize_region
 
 app = FastAPI(
     title="AI-Tailor REST API",
@@ -77,6 +78,7 @@ def startup_event():
     try:
         MODELS["detector"] = load_detector(device)
         MODELS["demoer"] = load_smpler_x_model("smpler_x_s32", device)
+        load_vn_calibrator(MODELS_DIR)
         MODELS["startup_error"] = None
         print("[✓] AI-Tailor Model Cache đã sẵn sàng tiếp nhận yêu cầu.")
     except Exception as e:
@@ -113,7 +115,8 @@ async def extract_measurements(
     file: UploadFile = File(..., description="File ảnh toàn thân chụp dáng chữ A"),
     height_cm: Optional[float] = Form(None, description="Chiều cao thực tế (cm) để đạt độ chính xác 100%"),
     weight_kg: Optional[float] = Form(None, description="Cân nặng thực tế (kg) để tinh chỉnh độ dày cơ thể"),
-    gender: Optional[str] = Form("neutral", description="Giới tính giải phẫu: neutral, male, hoặc female")
+    gender: Optional[str] = Form("neutral", description="Giới tính giải phẫu: neutral, male, hoặc female"),
+    region: Optional[str] = Form("vn_asia", description="Khu vực thể trạng: vn_asia (hiệu chỉnh VN/Châu Á) | international (SMPLer-X gốc Âu-Mỹ)")
 ):
     """
     Endpoint tiếp nhận ảnh và trích xuất bảng số đo may mặc 13 thông số ISO 8559-1.
@@ -159,6 +162,18 @@ async def extract_measurements(
             gender=gender or "neutral",
             device=device
         )
+
+        # 4. Rẽ nhánh hiệu chỉnh theo Khu vực thể trạng (vn_asia -> AnthCalibNet v2 | international -> SMPLer-X gốc)
+        results, calibration_info = apply_regional_calibration(
+            results=results,
+            height_cm_input=height_cm,
+            weight_kg_input=weight_kg,
+            gender=gender or "neutral",
+            region=region,
+            models_dir=MODELS_DIR,
+        )
+    except InvalidSubjectError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
@@ -171,9 +186,11 @@ async def extract_measurements(
         "status": "success",
         "subject_metadata": {
             "gender": gender,
+            "region": normalize_region(region),
             "input_height_cm": height_cm,
             "input_weight_kg": weight_kg
         },
+        "calibration_info": calibration_info,
         "iso_8559_measurements": results,
         "garment_size_recommendations": garment_sizes,
         "execution_time_seconds": elapsed_sec

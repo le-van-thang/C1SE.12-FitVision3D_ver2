@@ -11,12 +11,25 @@ import { anthropometryCalculator, computeLimbGirthsFromHeight } from '@/features
 import { loadPlatformConfig, syncPlatformConfigFromBackend } from './platformConfig';
 import { GATEWAY_ORIGIN, getAccessToken } from './apiClient';
 
+export type BodyRegionProfile = "vn_asia" | "international";
+
 export interface AiMeasurementResponse {
   status: "success" | "error";
   subject_metadata: {
     gender: string;
+    region?: BodyRegionProfile | string;
     input_height_cm: number;
     input_weight_kg: number;
+  };
+  calibration_info?: {
+    region: string;
+    mode?: "with_hw" | "image_only" | "raw" | string;
+    applied: boolean;
+    model_version: string;
+    oof_mae_11_cm?: number;
+    oof_mae_3main_cm?: number;
+    latency_ms?: number;
+    reason?: string;
   };
   iso_8559_measurements: {
     chieu_cao_cm: number;
@@ -64,6 +77,7 @@ function buildMeasureFormData(params: {
   height_cm?: number;
   weight_kg?: number;
   gender: "male" | "female" | "neutral";
+  region?: BodyRegionProfile;
 }): FormData {
   const formData = new FormData();
   formData.append("file", params.frontFile);
@@ -74,6 +88,7 @@ function buildMeasureFormData(params: {
     formData.append("weight_kg", String(params.weight_kg));
   }
   formData.append("gender", params.gender);
+  formData.append("region", params.region || "vn_asia");
   return formData;
 }
 
@@ -144,6 +159,7 @@ function normalizeAiWorkerPayload(
       input_height_cm: height_cm ?? chieu_cao,
       input_weight_kg: weight_kg ?? can_nang,
     },
+    calibration_info: data.calibration_info,
     iso_8559_measurements: {
       chieu_cao_cm: chieu_cao,
       vong_nguc_cm: vong_nguc,
@@ -233,6 +249,7 @@ async function runViaAsyncGatewayQueue(params: {
   height_cm?: number;
   weight_kg?: number;
   gender: "male" | "female" | "neutral";
+  region?: BodyRegionProfile;
 }): Promise<AiMeasurementResponse | null> {
   const token = getAccessToken();
   const headers: Record<string, string> = {};
@@ -279,7 +296,14 @@ async function runViaAsyncGatewayQueue(params: {
     }
     if (job.status === "FAILED") {
       const msg = String(job.errorMessage || "AI Worker xử lý thất bại.");
-      if (msg.includes("Không thể giải mã") || msg.includes("ảnh") && msg.includes("400")) {
+      if (
+        msg.includes("Không phát hiện") ||
+        msg.includes("chỉ thấy khuôn mặt") ||
+        msg.includes("quá nhỏ") ||
+        msg.includes("toàn thân") ||
+        msg.includes("Không thể giải mã") ||
+        (msg.includes("ảnh") && msg.includes("400"))
+      ) {
         throw new Error(`Dữ liệu ảnh hoặc thông số chưa hợp lệ (400): ${msg}`);
       }
       throw new Error(msg);
@@ -318,6 +342,7 @@ async function tryDirectLocalAiEndpoints(params: {
   height_cm?: number;
   weight_kg?: number;
   gender: "male" | "female" | "neutral";
+  region?: BodyRegionProfile;
 }): Promise<{ result: AiMeasurementResponse | null; lastError: unknown }> {
   let lastError: unknown = null;
   for (const endpoint of LOCAL_DIRECT_AI_ENDPOINTS) {
@@ -362,6 +387,7 @@ export async function runAiMeasurement(params: {
   height_cm?: number;
   weight_kg?: number;
   gender: "male" | "female" | "neutral";
+  region?: BodyRegionProfile;
 }): Promise<AiMeasurementResponse> {
   const activeConfig = await resolveActivePlatformConfig();
 
