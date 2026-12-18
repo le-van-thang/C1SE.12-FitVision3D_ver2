@@ -52,12 +52,20 @@ class EmailService {
       // Luôn bắt buộc xác thực chứng chỉ TLS ở môi trường production
       const rejectUnauthorized =
         env.isProduction || process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false';
+      const host = env.SMTP_HOST || process.env.SMTP_HOST || 'smtp.gmail.com';
+      const port = Number(env.SMTP_PORT || process.env.SMTP_PORT || 587);
       this.transporter = nodemailer.createTransport({
-        service: 'gmail',
+        host,
+        port,
+        secure: port === 465,
+        family: 4, // Force IPv4 — Render free containers hang on IPv6 SMTP
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 10000,
         auth: { user, pass },
         ...(rejectUnauthorized ? {} : { tls: { rejectUnauthorized: false } }),
-      });
-      console.log(`📧 [EmailService] Initialized Gmail SMTP for: ${user}`);
+      } as any);
+      console.log(`📧 [EmailService] Initialized SMTP (${host}:${port}, IPv4) for: ${user}`);
     } else {
       console.log(`⚠️ [EmailService] SMTP credentials not set. Running in mock console mode.`);
     }
