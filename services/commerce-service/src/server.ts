@@ -9,8 +9,9 @@ async function bootstrap() {
     await ensureCommerceTablesAndSeed();
   }
 
-  const server = app.listen(env.PORT, () => {
-    console.log(`🛍️ [commerce-service] Running at http://localhost:${env.PORT} (schema=commerce, db=${isDbConnected ? 'connected' : 'fallback'})`);
+  const bindHost = process.env.BIND_HOST || '0.0.0.0';
+  const server = app.listen(env.PORT, bindHost, () => {
+    console.log(`🛍️ [commerce-service] Running at http://${bindHost}:${env.PORT} (schema=commerce, db=${isDbConnected ? 'connected' : 'fallback'})`);
   });
 
   const gracefulShutdown = async (signal: string) => {

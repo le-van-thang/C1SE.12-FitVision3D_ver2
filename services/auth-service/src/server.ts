@@ -9,8 +9,9 @@ async function bootstrap() {
     await ensureAuthSchema();
   }
 
-  const server = app.listen(env.PORT, () => {
-    console.log(`🔐 [auth-service] Running at http://localhost:${env.PORT} (schema=auth, db=${isDbConnected ? 'connected' : 'fallback'})`);
+  const bindHost = process.env.BIND_HOST || '0.0.0.0';
+  const server = app.listen(env.PORT, bindHost, () => {
+    console.log(`🔐 [auth-service] Running at http://${bindHost}:${env.PORT} (schema=auth, db=${isDbConnected ? 'connected' : 'fallback'})`);
   });
 
   const gracefulShutdown = async (signal: string) => {

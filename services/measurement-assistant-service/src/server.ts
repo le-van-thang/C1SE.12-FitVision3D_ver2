@@ -9,8 +9,9 @@ async function bootstrap() {
     await ensureMeasurementsSchema();
   }
 
-  const server = app.listen(env.PORT, () => {
-    console.log(`📏 [measurement-assistant-service] Running at http://localhost:${env.PORT} (schema=measurement, db=${isDbConnected ? 'connected' : 'fallback'})`);
+  const bindHost = process.env.BIND_HOST || '0.0.0.0';
+  const server = app.listen(env.PORT, bindHost, () => {
+    console.log(`📏 [measurement-assistant-service] Running at http://${bindHost}:${env.PORT} (schema=measurement, db=${isDbConnected ? 'connected' : 'fallback'})`);
   });
 
   const gracefulShutdown = async (signal: string) => {
