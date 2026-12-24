@@ -22,6 +22,7 @@ import { UserProfileDropdown } from './UserProfileDropdown';
 import { AuthModal } from '../auth/AuthModal';
 import { MerchantOnboardingModal } from '../store/MerchantOnboardingModal';
 import { StoreStatusModal } from '../store/StoreStatusModal';
+import { NCKH_3D_ONLY_MODE } from '@/config/featureFlags';
 
 interface NavbarProps {
   onDemoMode?: () => void;
@@ -55,7 +56,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
       <header className="h-14 sm:h-16 px-3 sm:px-8 border-b border-white/10 bg-[#14171C] text-white shadow-sm sticky top-0 z-50 flex items-center justify-between gap-2 no-print select-none" id="app-navbar">
         {/* Left: Brand Logo (Admin stays inside /admin; others go to storefront) */}
         <div className="flex items-center gap-2 min-w-0 shrink">
-          <Link to={isAdmin ? '/admin' : '/'} className="flex items-center gap-2 min-w-0" id="brand-link">
+          <Link to={NCKH_3D_ONLY_MODE ? '/dashboard' : (isAdmin ? '/admin' : '/')} className="flex items-center gap-2 min-w-0" id="brand-link">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-sm shrink-0">
               <Scissors size={16} strokeWidth={2.2} />
             </div>
@@ -73,25 +74,27 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
         {/* Center: Dynamic Role-Based Navigation Links */}
         <nav className="hidden md:flex items-center gap-2" aria-label={t('navW2.mainNavAria')}>
           {/* Customer / Guest / Store Tabs (Hidden for pure System Admin) */}
-          {!isAdmin && (
+          {(!isAdmin || NCKH_3D_ONLY_MODE) && (
             <>
-              <Link
-                to="/"
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-                  pathname === '/'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-white/10 text-slate-100 border border-white/15 hover:bg-white/15 hover:text-white'
-                }`}
-                id="nav-store"
-              >
-                <ShoppingBag size={15} strokeWidth={2} />
-                <span>{t('ecommerce.nav.store', 'Sàn Thời Trang')}</span>
-              </Link>
+              {!NCKH_3D_ONLY_MODE && (
+                <Link
+                  to="/"
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                    pathname === '/'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-white/10 text-slate-100 border border-white/15 hover:bg-white/15 hover:text-white'
+                  }`}
+                  id="nav-store"
+                >
+                  <ShoppingBag size={15} strokeWidth={2} />
+                  <span>{t('ecommerce.nav.store', 'Sàn Thời Trang')}</span>
+                </Link>
+              )}
 
               <Link
                 to="/dashboard"
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
-                  pathname === '/dashboard'
+                  pathname === '/dashboard' || (NCKH_3D_ONLY_MODE && pathname === '/')
                     ? 'bg-[#F5EBD8] text-[#14171C] border border-[#E5D3B3] shadow-xs'
                     : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
                 }`}
@@ -102,7 +105,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
               </Link>
 
               <Link
-                to="/?openStudio=1"
+                to={NCKH_3D_ONLY_MODE ? '/dashboard?openStudio=1' : '/?openStudio=1'}
                 className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-blue-200 bg-blue-500/15 hover:bg-blue-500/25 hover:text-white border border-blue-400/30 transition-all"
                 id="nav-virtual-studio"
               >
@@ -110,7 +113,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
                 <span>{t('ecommerce.sidebar.virtualTryOn', 'Phòng Thử Đồ 3D')}</span>
               </Link>
 
-              {isAuthenticated && (
+              {!NCKH_3D_ONLY_MODE && isAuthenticated && (
                 <Link
                   to="/size-charts"
                   className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
@@ -128,7 +131,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
           )}
 
           {/* Chỉ hiển thị cho đối tác Chủ Shop đã được duyệt */}
-          {isAuthenticated && isStore && (
+          {!NCKH_3D_ONLY_MODE && isAuthenticated && isStore && (
             <Link
               to="/shop"
               className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
@@ -144,7 +147,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
           )}
 
           {/* Chỉ hiển thị cho Admin */}
-          {isAuthenticated && isAdmin && (
+          {!NCKH_3D_ONLY_MODE && isAuthenticated && isAdmin && (
             <Link
               to="/admin"
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
@@ -202,37 +205,41 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
           className="md:hidden bg-[#14171C] border-b border-white/15 px-4 py-3 flex flex-col gap-2 text-white shadow-lg sticky top-14 z-40 no-print"
           aria-label={t('navW2.mobileNavAria')}
         >
-          {!isAdmin && (
+          {(!isAdmin || NCKH_3D_ONLY_MODE) && (
             <>
-              <Link
-                to="/"
-                onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold ${
-                  pathname === '/' ? 'bg-blue-600 text-white' : 'bg-white/5 text-slate-200 hover:bg-white/10'
-                }`}
-              >
-                <ShoppingBag size={15} />
-                <span>{t('ecommerce.nav.store', 'Sàn Thời Trang')}</span>
-              </Link>
+              {!NCKH_3D_ONLY_MODE && (
+                <Link
+                  to="/"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold ${
+                    pathname === '/' ? 'bg-blue-600 text-white' : 'bg-white/5 text-slate-200 hover:bg-white/10'
+                  }`}
+                >
+                  <ShoppingBag size={15} />
+                  <span>{t('ecommerce.nav.store', 'Sàn Thời Trang')}</span>
+                </Link>
+              )}
               <Link
                 to="/dashboard"
                 onClick={() => setMobileMenuOpen(false)}
                 className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold ${
-                  pathname === '/dashboard' ? 'bg-[#F5EBD8] text-[#14171C]' : 'bg-white/5 text-slate-200 hover:bg-white/10'
+                  pathname === '/dashboard' || (NCKH_3D_ONLY_MODE && pathname === '/')
+                    ? 'bg-[#F5EBD8] text-[#14171C]'
+                    : 'bg-white/5 text-slate-200 hover:bg-white/10'
                 }`}
               >
                 <ScanLine size={15} />
                 <span>{t('app.nav.dashboard', 'Phòng Đo 3D')}</span>
               </Link>
               <Link
-                to="/?openStudio=1"
+                to={NCKH_3D_ONLY_MODE ? '/dashboard?openStudio=1' : '/?openStudio=1'}
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-blue-500/15 text-blue-200 border border-blue-400/25"
               >
                 <Sparkles size={15} />
                 <span>{t('ecommerce.sidebar.virtualTryOn', 'Phòng Thử Đồ 3D')}</span>
               </Link>
-              {isAuthenticated && (
+              {!NCKH_3D_ONLY_MODE && isAuthenticated && (
                 <Link
                   to="/size-charts"
                   onClick={() => setMobileMenuOpen(false)}
@@ -246,7 +253,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
               )}
             </>
           )}
-          {isAuthenticated && isStore && (
+          {!NCKH_3D_ONLY_MODE && isAuthenticated && isStore && (
             <Link
               to="/shop"
               onClick={() => setMobileMenuOpen(false)}
@@ -256,7 +263,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onDemoMode, isDemoMode = false }
               <span>{t('app.nav.shop', 'Kênh Người Bán')}</span>
             </Link>
           )}
-          {isAuthenticated && isAdmin && (
+          {!NCKH_3D_ONLY_MODE && isAuthenticated && isAdmin && (
             <Link
               to="/admin"
               onClick={() => setMobileMenuOpen(false)}

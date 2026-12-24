@@ -38,6 +38,9 @@ import {
   clearFullScanSnapshot,
 } from "../utils/bodyProfileStorage";
 import { bmi } from "../data/mockData";
+import { NCKH_3D_ONLY_MODE } from "../config/featureFlags";
+import { VellVirtualStudioModal } from "../features/ecommerce/VellVirtualStudioModal";
+import type { UserBodyProfile } from "../features/ecommerce/types";
 import type { BiometricInput, Measurement, MeshParameter, SystemAuditLog } from "../types/database.types";
 
 type Tab = "capture" | "mesh" | "metrics";
@@ -60,8 +63,33 @@ const loadInitialBiometric = (): { height?: number; weight?: number; gender: "ma
 
 export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const cameFromStudio = searchParams.get("from") === "studio";
+  const [studioOpen, setStudioOpen] = useState(
+    () => NCKH_3D_ONLY_MODE && (searchParams.get("openStudio") === "1" || searchParams.get("studio") === "1")
+  );
+  const [studioInitialMode, setStudioInitialMode] = useState<"avatar3d" | "photo" | "lookbook">("avatar3d");
+
+  useEffect(() => {
+    if (!NCKH_3D_ONLY_MODE) return;
+    if (searchParams.get("openStudio") === "1" || searchParams.get("studio") === "1") {
+      const modeParam = searchParams.get("studioMode");
+      setStudioInitialMode(modeParam === "photo" ? "photo" : "avatar3d");
+      setStudioOpen(true);
+    }
+  }, [searchParams]);
+
+  const openEmbeddedStudio = useCallback((mode: "avatar3d" | "photo" = "avatar3d") => {
+    setStudioInitialMode(mode);
+    setStudioOpen(true);
+  }, []);
+
+  const closeEmbeddedStudio = useCallback(() => {
+    setStudioOpen(false);
+    if (searchParams.get("openStudio") === "1" || searchParams.get("studio") === "1") {
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const { isAuthenticated, currentUser, userRole, openSignIn } = useAuth();
   const { t } = useI18n();
   // Guests may scan + view the 3D model only. Measurements / size charts stay locked and are never stored.
@@ -615,16 +643,20 @@ export const Dashboard: React.FC = () => {
 
             <div className="rounded-2xl bg-[#F5EBD8]/80 border border-[#E5D3B3] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="text-xs font-bold text-[#14171C]">
-                {t(
-                  "app.dash.syncedToStore",
-                  "Số đo 3D của bạn đã được lưu & đồng bộ sang Sàn Thời Trang và Phòng Thử Đồ 3D."
-                )}
+                {NCKH_3D_ONLY_MODE
+                  ? "Số đo 3D của bạn đã được lưu & đồng bộ sang Phòng Thử Đồ 3D / 2D AI."
+                  : t(
+                      "app.dash.syncedToStore",
+                      "Số đo 3D của bạn đã được lưu & đồng bộ sang Sàn Thời Trang và Phòng Thử Đồ 3D."
+                    )}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={() =>
-                    navigate(cameFromStudio ? "/?openStudio=1&studioMode=photo" : "/?openStudio=1")
+                    NCKH_3D_ONLY_MODE
+                      ? openEmbeddedStudio(cameFromStudio ? "photo" : "avatar3d")
+                      : navigate(cameFromStudio ? "/?openStudio=1&studioMode=photo" : "/?openStudio=1")
                   }
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
                 >
@@ -635,13 +667,15 @@ export const Dashboard: React.FC = () => {
                       : t("app.dash.openStudioNow", "Thử đồ 3D với số đo mới →")}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => navigate("/")}
-                  className="px-3.5 py-2 rounded-xl bg-[#14171C] hover:bg-slate-800 text-white text-xs font-black transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {t("app.dash.browseMatches", "Xem đồ hợp dáng trên Sàn →")}
-                </button>
+                {!NCKH_3D_ONLY_MODE && (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/")}
+                    className="px-3.5 py-2 rounded-xl bg-[#14171C] hover:bg-slate-800 text-white text-xs font-black transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {t("app.dash.browseMatches", "Xem đồ hợp dáng trên Sàn →")}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -658,44 +692,108 @@ export const Dashboard: React.FC = () => {
         }}
       />
 
-      {/* Native-Style Mobile App Bottom Navigation Bar (Jump to Store / 3D Scan / Try-On / Size Charts) */}
+      {NCKH_3D_ONLY_MODE && (
+        <VellVirtualStudioModal
+          isOpen={studioOpen}
+          onClose={closeEmbeddedStudio}
+          userBody={
+            {
+              height_cm: biometric?.stature_cm || 170,
+              weight_kg: biometric?.weight_kg || 65,
+              chest_cm: measurement?.chest_circ_cm || 92,
+              waist_cm: measurement?.waist_circ_cm || 78,
+              hip_cm: measurement?.hip_circ_cm || 94,
+              shoulder_cm: measurement?.shoulder_breadth_cm || 43,
+              arm_length_cm: measurement?.arm_length_cm || 58,
+              inseam_cm: measurement?.inseam_cm || 76,
+              gender: biometric?.gender === "female" ? "female" : "male",
+              source: measurement ? "scan" : "demo",
+            } satisfies UserBodyProfile
+          }
+          isAuthenticated={isAuthenticated}
+          hasBodyProfile={Boolean(measurement)}
+          initialStageMode={studioInitialMode}
+          onOpenSignIn={openSignIn}
+          onOpenBiometrics={() => {
+            closeEmbeddedStudio();
+            setTab("capture");
+          }}
+        />
+      )}
+
+      {/* Native-Style Mobile App Bottom Navigation Bar */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] grid grid-cols-4 no-print"
+        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] grid ${
+          NCKH_3D_ONLY_MODE ? "grid-cols-3" : "grid-cols-4"
+        } no-print`}
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         aria-label="App navigation"
       >
+        {!NCKH_3D_ONLY_MODE && (
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
+          >
+            <ShoppingBag size={18} strokeWidth={1.9} />
+            <span>Sàn Đồ</span>
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => navigate("/")}
-          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
-        >
-          <ShoppingBag size={18} strokeWidth={1.9} />
-          <span>Sàn Đồ</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("capture")}
-          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-black text-blue-600 bg-blue-50/70 cursor-pointer"
+          onClick={() => {
+            if (NCKH_3D_ONLY_MODE) closeEmbeddedStudio();
+            setTab("capture");
+          }}
+          className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] cursor-pointer ${
+            !studioOpen && tab === "capture"
+              ? "font-black text-blue-600 bg-blue-50/70"
+              : "font-bold text-slate-500 hover:text-slate-900"
+          }`}
         >
           <ScanLine size={18} strokeWidth={2.2} />
           <span>Đo 3D</span>
         </button>
         <button
           type="button"
-          onClick={() => navigate("/?openStudio=1")}
-          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
+          onClick={() =>
+            NCKH_3D_ONLY_MODE ? openEmbeddedStudio("avatar3d") : navigate("/?openStudio=1")
+          }
+          className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] cursor-pointer ${
+            studioOpen
+              ? "font-black text-blue-600 bg-blue-50/70"
+              : "font-bold text-slate-500 hover:text-slate-900"
+          }`}
         >
           <Sparkles size={18} strokeWidth={1.9} />
           <span>Thử Đồ</span>
         </button>
-        <button
-          type="button"
-          onClick={() => navigate("/size-charts")}
-          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
-        >
-          <Table2 size={18} strokeWidth={1.9} />
-          <span>Bảng Size</span>
-        </button>
+        {NCKH_3D_ONLY_MODE ? (
+          <button
+            type="button"
+            onClick={() => {
+              closeEmbeddedStudio();
+              setTab("metrics");
+            }}
+            className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] cursor-pointer ${
+              !studioOpen && tab === "metrics"
+                ? "font-black text-blue-600 bg-blue-50/70"
+                : "font-bold text-slate-500 hover:text-slate-900"
+            }`}
+          >
+            <ListChecks size={18} strokeWidth={1.9} />
+            <span>Số Đo</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => navigate("/size-charts")}
+            className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
+          >
+            <Table2 size={18} strokeWidth={1.9} />
+            <span>Bảng Size</span>
+          </button>
+        )}
       </nav>
     </div>
   );

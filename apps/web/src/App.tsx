@@ -14,6 +14,7 @@ import { UserSettingsPage } from "./pages/UserSettingsPage";
 import { GlobalToastHost } from "./components/common/GlobalToastHost";
 import { MaintenanceGate } from "./components/common/MaintenanceGate";
 import { MerchantOnboardingModal } from "./components/store/MerchantOnboardingModal";
+import { NCKH_3D_ONLY_MODE } from "./config/featureFlags";
 import "./index.css";
 
 /** Customer-only Account Settings: Admin -> /admin, Seller -> /shop, Guest -> / */
@@ -41,6 +42,9 @@ const AdminRoute: React.FC = () => <AdminPortal />;
 /** Strict Admin & Seller isolation: Admin -> /admin, Seller (SHOP_OWNER) -> /shop */
 const HomeRoute: React.FC = () => {
   const { isAuthenticated, userRole } = useAuth();
+  if (NCKH_3D_ONLY_MODE) {
+    return <Dashboard />;
+  }
   if (isAuthenticated && userRole === 'admin') {
     return <Navigate to="/admin" replace />;
   }
@@ -53,6 +57,9 @@ const HomeRoute: React.FC = () => {
 /** Customer / Guest Dashboard: strictly redirect Admin -> /admin and Seller -> /shop */
 const DashboardRoute: React.FC = () => {
   const { isAuthenticated, userRole } = useAuth();
+  if (NCKH_3D_ONLY_MODE) {
+    return <Dashboard />;
+  }
   if (isAuthenticated && userRole === 'admin') {
     return <Navigate to="/admin" replace />;
   }
@@ -65,6 +72,9 @@ const DashboardRoute: React.FC = () => {
 /** Fallback route aligned with authenticated role */
 const RoleFallbackRoute: React.FC = () => {
   const { isAuthenticated, userRole } = useAuth();
+  if (NCKH_3D_ONLY_MODE) {
+    return <Navigate to="/dashboard" replace />;
+  }
   if (isAuthenticated && userRole === 'admin') {
     return <Navigate to="/admin" replace />;
   }
@@ -84,13 +94,13 @@ export const App: React.FC = () => (
           <MerchantOnboardingModal />
           <Routes>
             <Route path="/" element={<HomeRoute />} />
-            <Route path="/stores/:slug" element={<ShopStorefrontPage />} />
-            <Route path="/legacy-landing" element={<Landing />} />
+            <Route path="/stores/:slug" element={NCKH_3D_ONLY_MODE ? <Navigate to="/dashboard" replace /> : <ShopStorefrontPage />} />
+            <Route path="/legacy-landing" element={NCKH_3D_ONLY_MODE ? <Navigate to="/dashboard" replace /> : <Landing />} />
             <Route path="/dashboard" element={<DashboardRoute />} />
             <Route path="/settings" element={<RequireCustomer><UserSettingsPage /></RequireCustomer>} />
-            <Route path="/shop" element={<RequireStore><ShopPortal /></RequireStore>} />
-            <Route path="/size-charts" element={<RequireStore><SizeChartManager /></RequireStore>} />
-            <Route path="/admin" element={<AdminRoute />} />
+            <Route path="/shop" element={NCKH_3D_ONLY_MODE ? <Navigate to="/dashboard" replace /> : <RequireStore><ShopPortal /></RequireStore>} />
+            <Route path="/size-charts" element={NCKH_3D_ONLY_MODE ? <Navigate to="/dashboard" replace /> : <RequireStore><SizeChartManager /></RequireStore>} />
+            <Route path="/admin" element={NCKH_3D_ONLY_MODE ? <Navigate to="/dashboard" replace /> : <AdminRoute />} />
             <Route path="*" element={<RoleFallbackRoute />} />
           </Routes>
         </OrderProvider>
