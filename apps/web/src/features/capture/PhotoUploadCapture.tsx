@@ -56,8 +56,9 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
 }) => {
   const { t } = useI18n();
   const [frontImage, setFrontImage] = useState<{ file: File | Blob; url: string; name: string } | null>(null);
-  const [height, setHeight] = useState<string>(initialHeight ? String(initialHeight) : "");
-  const [weight, setWeight] = useState<string>(initialWeight ? String(initialWeight) : "");
+  // Luôn để trống 2 ô nhập tay (không tự điền ngược số đo ước lượng của lần quét trước)
+  const [height, setHeight] = useState<string>("");
+  const [weight, setWeight] = useState<string>("");
   const [gender, setGender] = useState<"male" | "female" | "neutral">(initialGender);
   const [region, setRegion] = useState<BodyRegionProfile>(initialRegion);
   const [cameraOpen, setCameraOpen] = useState<boolean>(false);
@@ -65,14 +66,8 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
   const [captureMeta, setCaptureMeta] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState<boolean>(false);
   const [dragActive, setDragActive] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (initialHeight) setHeight(String(initialHeight));
-  }, [initialHeight]);
-
-  useEffect(() => {
-    if (initialWeight) setWeight(String(initialWeight));
-  }, [initialWeight]);
+  void initialHeight;
+  void initialWeight;
 
   // If user jumped from 3D Fitting Room with a personal photo, load it directly into scan frame
   useEffect(() => {
@@ -345,6 +340,9 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
                   onClick={() => {
                     setFrontImage(null);
                     setCaptureMeta(null);
+                    setHeight("");
+                    setWeight("");
+                    setValidationError(null);
                   }}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-[11px] font-bold cursor-pointer transition-colors"
                 >
