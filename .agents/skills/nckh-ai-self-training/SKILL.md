@@ -61,5 +61,22 @@ description: Lộ trình Nghiên cứu khoa học (NCKH) & tự train AI cho Fit
 
 ---
 
-## 5. Tài liệu Word đi kèm cho người dùng đọc
-- File Word đầy đủ: `D:\fitvision-3d\TAI_LIEU_NCKH_AI\Lo_Trinh_Tu_Train_AI_Va_Thu_Do_NCKH_FitVision3D.docx`
+## 5. Tài liệu Word & Báo cáo Kỹ thuật đi kèm
+- File Word lộ trình NCKH: `D:\fitvision-3d\TAI_LIEU_NCKH_AI\Lo_Trinh_Tu_Train_AI_Va_Thu_Do_NCKH_FitVision3D.docx`
+- File Báo cáo Kỹ thuật `ver2` đầy đủ (train gì / làm gì / chức năng / ưu nhược / lộ trình v4): `D:\fitvision-3d\docs\VER2_CHANGELOG_AND_AI_REPORT.md`
+
+---
+
+## 6. Bộ nhớ Bền Vững cho Phiên Mới (Trạng thái `ver2` & Lộ trình `v4`)
+- **Quy tắc Git bắt buộc:** Mọi thay đổi `ver2` **CHỈ push lên remote `ver2`** (`https://github.com/le-van-thang/C1SE.12-FitVision3D_ver2.git`, nhánh `develop`) để Vercel (`https://c1-se-12-fit-vision3-d-ver2.vercel.app`) tự deploy. **TUYỆT ĐỐI KHÔNG push lên `origin`** (`C1SE12-FitVision3D/C1SE.12-FitVision3D`).
+- **Đã hoàn thành trên `ver2/develop`:**
+  1. **AnthCalibNet v3** (`anth_calib_net_vn.pt`, ~78 KB, 16.6K params, Dual-Head: Head A có H/W MAE `1.284 cm`, Head B chỉ ảnh MAE `3.202 cm`, trên 15 người Việt thật + ANSUR II).
+  2. **Kaggle GPU T4 x2 Worker** (`services/ai-worker/kaggle_fitvision3d_worker.ipynb`, `setup_kaggle.sh`, `CUDA_VISIBLE_DEVICES=0,1`, 30 giờ GPU/tuần miễn phí, `Persistence: Files only`).
+  3. **Bảng Size chuẩn đa hệ Nam/Nữ** (`shared/size-charts.json`, TCVN 5782:2009 + ISO 8559-2 + EN 13402 + ASTM D6240/D5585, tách riêng Nam/Nữ `XS`–`XXL`).
+  4. **Chụp 2 góc (Chính diện A-Pose + Nghiêng 90° khép tay dọc thân)** trong `ZeroStorageCameraModal.tsx`, `PhotoUploadCapture.tsx`, `side_view_calibrator.py`.
+  5. **Phòng Thử Đồ 3 Giai Đoạn (0đ):** 12 mẫu đồ thật tách Nam/Nữ (`studioCatalog.ts`) + Dán Link Shopee/Ảnh đồ (`ImportGarmentPanel.tsx`) + Gương Live AR 30 FPS MediaPipe (`LiveArTryOnStage.tsx`) + Try-On 2D HD trên Kaggle GPU (`kaggle_tryon_engine.py`).
+  6. **Đã vá sạch 5 lỗi P0 từ Code Review (`1ba14c8`):** `BGR→RGB` ở `run_measurement.py`, đọc đúng `chieu_cao` + giảm chấn chống double-counting ở `side_view_calibrator.py`, sửa path `shared/size-charts.json` + đọc `vong_hong` ở `garment_sizing.py`, chặn lệch Train–Serve khi nhập thiếu 1 trong 2 H/W ở `vn_calibrator.py`, bọc `run_in_threadpool` + `_GPU_INFERENCE_LOCK` + giới hạn 25 MB ở `app.py`.
+- **Kế hoạch triển khai bản `v4` (cho phiên sau tiếp nối ngay không bị quên):**
+  1. Pre-train bằng **cột số đo chu vi thật của ANSUR II** (`chestcircumference`, `waistcircumference`, `buttockcircumference`...) + tập mở **Amazon BodyM** (2.505 người thật, 8.978 ảnh Thẳng + Nghiêng, 14 số đo thước dây).
+  2. Nếu bổ sung thêm tình nguyện viên Việt Nam: ưu tiên đo nhanh **3 vòng chính (`Ngực – Eo – Hông`) + Cao/Nặng** (~1 phút/người, mục tiêu tổng 45–60 người cân bằng Nam/Nữ), làm sạch 2 điểm outlier cổ chân (`P04`, `P14`).
+  3. Tách **20% External Test Set độc lập**, thêm đầy đủ **Baseline Ridge Regression thuần** & **Non-Vision (chỉ H/W/Gender)** vào `ablation_summary.csv`, xuất đồng bộ 100% CSV + biểu đồ từ 1 script tất định.
