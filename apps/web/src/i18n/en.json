@@ -681,6 +681,7 @@
     "basedOnChestShoulder": "Based on chest {chest}cm, shoulders {shoulder}cm",
     "basedOnChest": "Based on chest {chest}cm",
     "shoulderUpgrade": "Recommend sizing up to {size} due to broad shoulders ({shoulder}cm)",
+    "waistUpgrade": "Recommend sizing up to {size} for waist comfort ({waist}cm)",
     "heightInseamUpgrade": "Up to {size} to fit {height}cm height & {inseam}cm inseam",
     "basedOnWaist": "Based on {waist}cm waist (~{effectiveWaist}cm waistband)",
     "trouserTagFormat": "{prefix} {asia} ({w}W)",

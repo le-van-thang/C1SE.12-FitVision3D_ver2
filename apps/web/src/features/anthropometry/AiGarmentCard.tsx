@@ -210,6 +210,11 @@ export const AiGarmentCard: React.FC<AiGarmentCardProps> = ({
         .replace("{size}", topwear.notes_params.size)
         .replace("{shoulder}", String(topwear.notes_params.shoulder));
     }
+    if (topwear.notes_key === "waistUpgrade" && topwear.notes_params) {
+      return t("meas.waistUpgrade")
+        .replace("{size}", topwear.notes_params.size)
+        .replace("{waist}", String(topwear.notes_params.waist));
+    }
     if (topwear.notes_key === "basedOnChestShoulder" && topwear.notes_params) {
       return t("meas.basedOnChestShoulder")
         .replace("{chest}", String(topwear.notes_params.chest))

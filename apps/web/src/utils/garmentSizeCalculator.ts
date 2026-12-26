@@ -27,7 +27,7 @@ export interface GarmentSizeOutput {
     boundary_text?: string;
     boundary_sizes?: [string, string]; // [lower, upper] theo hệ đang chọn
     notes?: string;
-    notes_key?: "basedOnChestShoulder" | "basedOnChest" | "shoulderUpgrade";
+    notes_key?: "basedOnChestShoulder" | "basedOnChest" | "shoulderUpgrade" | "waistUpgrade";
     notes_params?: Record<string, any>;
   };
   bottomwear: {
@@ -127,10 +127,10 @@ export function recommendGarmentSizes(
     }
   }
 
-  // Kiểm tra chỉ số thứ 2: Rộng vai (và đối soát cao / nặng)
+  // Kiểm tra chỉ số thứ 2: Rộng vai & Vòng eo (tránh kích vai hoặc kích bụng ở áo sơ mi/áo thun)
   let upgradedIdx = primaryIdx;
   let notesReason: string | undefined;
-  let notesKey: "basedOnChestShoulder" | "basedOnChest" | "shoulderUpgrade" = shoulder > 0 ? "basedOnChestShoulder" : "basedOnChest";
+  let notesKey: "basedOnChestShoulder" | "basedOnChest" | "shoulderUpgrade" | "waistUpgrade" = shoulder > 0 ? "basedOnChestShoulder" : "basedOnChest";
   let notesParams: Record<string, any> = { chest, shoulder };
 
   if (shoulder > 0 && !isFemale) {
@@ -149,6 +149,28 @@ export function recommendGarmentSizes(
       notesKey = "shoulderUpgrade";
       notesParams = { size: topRows[upgradedIdx].asia, shoulder };
       notesReason = `Khuyên tăng lên cỡ ${topRows[upgradedIdx].asia} do vai rộng (${shoulder}cm)`;
+    }
+  }
+
+  // Kiểm tra vòng eo cho áo (ISO 8559-2 / TCVN 5782): tránh kích bụng khi eo lớn hơn ngưỡng cử động của cỡ áo
+  if (waist > 0 && fit !== 'slim') {
+    const currentRow = topRows[upgradedIdx] as any;
+    if (typeof currentRow?.waist_max === 'number' && waist > currentRow.waist_max) {
+      let waistIdx = upgradedIdx;
+      for (let i = upgradedIdx + 1; i < topRows.length; i++) {
+        waistIdx = i;
+        const nextRow = topRows[i] as any;
+        if (typeof nextRow?.waist_max === 'number' && waist <= nextRow.waist_max) {
+          break;
+        }
+      }
+      if (waistIdx > upgradedIdx) {
+        upgradedIdx = waistIdx;
+        isBoundary = false;
+        notesKey = "waistUpgrade";
+        notesParams = { size: topRows[upgradedIdx].asia, waist };
+        notesReason = `Khuyên tăng lên cỡ ${topRows[upgradedIdx].asia} để thoải mái vòng eo (${waist}cm)`;
+      }
     }
   }
 

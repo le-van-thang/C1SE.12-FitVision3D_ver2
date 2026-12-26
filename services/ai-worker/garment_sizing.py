@@ -54,12 +54,12 @@ def recommend_garment_sizes(
     # Dự phòng nếu file size-charts.json chưa có trong môi trường
     if not top_rows:
         top_rows = [
-            {"asia": "XS", "us": "XS", "eu": "44", "uk": "32-34", "chest_min": 78.0, "chest_max": 84.0},
-            {"asia": "S", "us": "XS", "eu": "46", "uk": "35-37", "chest_min": 84.0, "chest_max": 90.0},
-            {"asia": "M", "us": "S", "eu": "48", "uk": "38-40", "chest_min": 90.0, "chest_max": 96.0},
-            {"asia": "L", "us": "M", "eu": "50", "uk": "41-43", "chest_min": 96.0, "chest_max": 102.0},
-            {"asia": "XL", "us": "L", "eu": "52", "uk": "44-46", "chest_min": 102.0, "chest_max": 108.0},
-            {"asia": "XXL", "us": "XL", "eu": "54", "uk": "47-49", "chest_min": 108.0, "chest_max": 114.0},
+            {"asia": "XS", "us": "XS", "eu": "44", "uk": "32-34", "chest_min": 78.0, "chest_max": 84.0, "waist_max": 73.0},
+            {"asia": "S", "us": "XS", "eu": "46", "uk": "34-36", "chest_min": 84.0, "chest_max": 90.0, "waist_max": 78.0},
+            {"asia": "M", "us": "S", "eu": "48", "uk": "36-38", "chest_min": 90.0, "chest_max": 96.0, "waist_max": 84.0},
+            {"asia": "L", "us": "M", "eu": "50", "uk": "38-40", "chest_min": 96.0, "chest_max": 102.0, "waist_max": 90.0},
+            {"asia": "XL", "us": "L", "eu": "52", "uk": "40-42", "chest_min": 102.0, "chest_max": 108.0, "waist_max": 96.0},
+            {"asia": "XXL", "us": "XL", "eu": "54", "uk": "42-44", "chest_min": 108.0, "chest_max": 114.0, "waist_max": 104.0},
         ]
     if not bottom_rows:
         bottom_rows = [
@@ -99,7 +99,7 @@ def recommend_garment_sizes(
             upper_row = top_rows[i + 1]
             break
 
-    # Kiểm tra chỉ số vai
+    # Kiểm tra chỉ số vai & vòng eo (tránh kích vai hoặc kích bụng)
     upgraded_idx = primary_idx
     notes_reason = None
     if shoulder > 0 and not is_female:
@@ -112,6 +112,20 @@ def recommend_garment_sizes(
         if shoulder_idx > primary_idx:
             upgraded_idx = shoulder_idx
             notes_reason = f"Khuyên tăng lên cỡ {top_rows[upgraded_idx]['asia']} do vai rộng ({shoulder}cm)"
+
+    if waist > 0 and preferred_fit != "slim":
+        cur_waist_max = top_rows[upgraded_idx].get("waist_max")
+        if cur_waist_max is not None and waist > float(cur_waist_max):
+            waist_idx = upgraded_idx
+            for i in range(upgraded_idx + 1, len(top_rows)):
+                waist_idx = i
+                nxt_max = top_rows[i].get("waist_max")
+                if nxt_max is not None and waist <= float(nxt_max):
+                    break
+            if waist_idx > upgraded_idx:
+                upgraded_idx = waist_idx
+                is_boundary = False
+                notes_reason = f"Khuyên tăng lên cỡ {top_rows[upgraded_idx]['asia']} để thoải mái vòng eo ({waist}cm)"
 
     # Form mặc
     final_idx = upgraded_idx

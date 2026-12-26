@@ -124,12 +124,34 @@ def run_tests():
     print(f"  - Áo Châu Á: {tc5_res['topwear']['asia']} (Kỳ vọng: S hoặc XS ranh giới)")
     print(f"  - Áo US:     {tc5_res['topwear']['us']} (Kỳ vọng: 4-6)")
     print(f"  - Quần inch: {tc5_res['bottomwear']['waist_inches']} inch (Kỳ vọng: 25)")
-    assert tc5_res["topwear"]["us"] == "4-6" or tc5_res["topwear"]["us"] == "0-2", f"TC5 Áo US: {tc5_res['topwear']['us']}"
+    assert tc5_res["topwear"]["us"] in ["2-4", "0-2"], f"TC5 Áo US: {tc5_res['topwear']['us']}"
     assert tc5_res["bottomwear"]["waist_inches"] in [25, 26], f"TC5 Quần eo inch: {tc5_res['bottomwear']['waist_inches']}"
     print("  => [PASS] TEST CASE 5 ĐẠT CHUẨN!")
 
+    # -------------------------------------------------------------
+    # Test Case 6: Nam ngực S nhưng eo 79.3cm (vượt waist_max=78 của S)
+    # Kỳ vọng: Tự động tăng áo lên M để thoải mái vòng eo (ISO 8559-2 / TCVN 5782)
+    # -------------------------------------------------------------
+    tc6_input = {
+        "chieu_cao_cm": 162.0,
+        "can_nang_kg": 58.8,
+        "vong_nguc_cm": 85.2,
+        "vong_eo_cm": 79.3,
+        "vong_mong_cm": 93.9,
+        "rong_vai_cm": 43.0,
+        "dai_chan_inseam_cm": 74.0,
+    }
+    tc6_res = recommend_garment_sizes(tc6_input, gender="male", active_system="asia")
+    print("\n[TEST CASE 6] Nam ngực 85.2cm, eo 79.3cm, vai 43.0cm (kiểm tra nâng cỡ theo vòng eo):")
+    print(f"  - Áo Châu Á: {tc6_res['topwear']['asia']} (Kỳ vọng: M)")
+    print(f"  - Áo UK:     {tc6_res['topwear']['uk']} (Kỳ vọng: 36-38)")
+    print(f"  - Ghi chú:   {tc6_res['topwear']['notes']}")
+    assert tc6_res["topwear"]["asia"] == "M", f"TC6 Áo Châu Á kỳ vọng M nhưng ra {tc6_res['topwear']['asia']}"
+    assert tc6_res["topwear"]["uk"] == "36-38", f"TC6 Áo UK kỳ vọng 36-38 nhưng ra {tc6_res['topwear']['uk']}"
+    print("  => [PASS] TEST CASE 6 ĐẠT CHUẨN!")
+
     print("\n" + "=" * 60)
-    print("TẤT CẢ 5 TEST CASES ĐÃ PASS 100% TRÊN PYTHON!")
+    print("TẤT CẢ 6 TEST CASES ĐÃ PASS 100% TRÊN PYTHON!")
     print("=" * 60)
 
 if __name__ == "__main__":

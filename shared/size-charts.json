@@ -1,5 +1,11 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
+  "standards": {
+    "international": "ISO 8559-2:2017 / ISO 8559-3:2018",
+    "europe": "EN 13402",
+    "usa": "ASTM D6240 (Men) / ASTM D5585 (Women)",
+    "vietnam_asia": "TCVN 5782 / JIS L 4004-4005"
+  },
   "men": {
     "topwear": [
       {
@@ -10,6 +16,7 @@
         "uk": "32-34",
         "chest_min": 78.0,
         "chest_max": 84.0,
+        "waist_max": 73.0,
         "shoulder_min": 39.0,
         "shoulder_max": 41.0,
         "height_min": 155.0,
@@ -20,11 +27,12 @@
       {
         "asia": "S",
         "us": "XS",
-        "us_uk_chest_in": "35-37",
+        "us_uk_chest_in": "34-36",
         "eu": "46",
-        "uk": "35-37",
+        "uk": "34-36",
         "chest_min": 84.0,
         "chest_max": 90.0,
+        "waist_max": 78.0,
         "shoulder_min": 41.0,
         "shoulder_max": 43.0,
         "height_min": 160.0,
@@ -35,11 +43,12 @@
       {
         "asia": "M",
         "us": "S",
-        "us_uk_chest_in": "38-40",
+        "us_uk_chest_in": "36-38",
         "eu": "48",
-        "uk": "38-40",
+        "uk": "36-38",
         "chest_min": 90.0,
         "chest_max": 96.0,
+        "waist_max": 84.0,
         "shoulder_min": 43.0,
         "shoulder_max": 45.0,
         "height_min": 166.0,
@@ -50,11 +59,12 @@
       {
         "asia": "L",
         "us": "M",
-        "us_uk_chest_in": "41-43",
+        "us_uk_chest_in": "38-40",
         "eu": "50",
-        "uk": "41-43",
+        "uk": "38-40",
         "chest_min": 96.0,
         "chest_max": 102.0,
+        "waist_max": 90.0,
         "shoulder_min": 45.0,
         "shoulder_max": 47.0,
         "height_min": 170.0,
@@ -65,11 +75,12 @@
       {
         "asia": "XL",
         "us": "L",
-        "us_uk_chest_in": "44-46",
+        "us_uk_chest_in": "40-42",
         "eu": "52",
-        "uk": "44-46",
+        "uk": "40-42",
         "chest_min": 102.0,
         "chest_max": 108.0,
+        "waist_max": 96.0,
         "shoulder_min": 47.0,
         "shoulder_max": 49.0,
         "height_min": 174.0,
@@ -80,11 +91,12 @@
       {
         "asia": "XXL",
         "us": "XL",
-        "us_uk_chest_in": "47-49",
+        "us_uk_chest_in": "42-44",
         "eu": "54",
-        "uk": "47-49",
+        "uk": "42-44",
         "chest_min": 108.0,
         "chest_max": 114.0,
+        "waist_max": 104.0,
         "shoulder_min": 49.0,
         "shoulder_max": 51.0,
         "height_min": 176.0,
@@ -162,9 +174,9 @@
       },
       {
         "asia": "S",
-        "us": "4-6",
-        "eu": "36",
-        "uk": "8-10",
+        "us": "2-4",
+        "eu": "34-36",
+        "uk": "6-8",
         "chest_min": 82.0,
         "chest_max": 86.0,
         "waist_min": 64.0,
@@ -176,9 +188,9 @@
       },
       {
         "asia": "M",
-        "us": "8-10",
-        "eu": "38",
-        "uk": "12-14",
+        "us": "4-6",
+        "eu": "36-38",
+        "uk": "8-10",
         "chest_min": 86.0,
         "chest_max": 90.0,
         "waist_min": 68.0,
@@ -190,9 +202,9 @@
       },
       {
         "asia": "L",
-        "us": "12-14",
-        "eu": "40-42",
-        "uk": "16-18",
+        "us": "8-10",
+        "eu": "38-40",
+        "uk": "12-14",
         "chest_min": 90.0,
         "chest_max": 94.0,
         "waist_min": 72.0,
@@ -204,9 +216,9 @@
       },
       {
         "asia": "XL",
-        "us": "16",
-        "eu": "44",
-        "uk": "20",
+        "us": "10-12",
+        "eu": "42",
+        "uk": "14-16",
         "chest_min": 94.0,
         "chest_max": 98.0,
         "waist_min": 76.0,
@@ -215,6 +227,20 @@
         "hip_max": 104.0,
         "height_min": 162.0,
         "height_max": 170.0
+      },
+      {
+        "asia": "XXL",
+        "us": "14-16",
+        "eu": "44-46",
+        "uk": "18-20",
+        "chest_min": 98.0,
+        "chest_max": 104.0,
+        "waist_min": 80.0,
+        "waist_max": 86.0,
+        "hip_min": 104.0,
+        "hip_max": 110.0,
+        "height_min": 164.0,
+        "height_max": 174.0
       }
     ],
     "bottomwear": [
@@ -257,6 +283,14 @@
         "waist_inch_max": 33,
         "waist_min": 76.0,
         "waist_max": 80.0
+      },
+      {
+        "asia": "XXL",
+        "us": "34-36",
+        "waist_inch_min": 34,
+        "waist_inch_max": 36,
+        "waist_min": 80.0,
+        "waist_max": 86.0
       }
     ]
   },
@@ -267,4 +301,3 @@
     "trouser_waist_ease_cm": 2.0
   }
 }
-

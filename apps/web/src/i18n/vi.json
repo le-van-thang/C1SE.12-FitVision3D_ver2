@@ -681,6 +681,7 @@
     "basedOnChestShoulder": "Dựa trên ngực {chest}cm, vai {shoulder}cm",
     "basedOnChest": "Dựa trên ngực {chest}cm",
     "shoulderUpgrade": "Khuyên tăng lên cỡ {size} do vai rộng ({shoulder}cm)",
+    "waistUpgrade": "Khuyên tăng lên cỡ {size} để thoải mái vòng eo ({waist}cm)",
     "heightInseamUpgrade": "Tăng lên cỡ {size} phù hợp cao {height}cm & dài chân {inseam}cm",
     "basedOnWaist": "Dựa trên eo {waist}cm (cạp quần ~{effectiveWaist}cm)",
     "trouserTagFormat": "{prefix} {asia} (Số {w})",
