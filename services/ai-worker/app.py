@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.join(CURRENT_DIR, 'common'))
 from run_measurement import load_detector, load_smpler_x_model, detect_person, extract_3d_mesh, compute_measurements, InvalidSubjectError
 from vn_calibrator import load_vn_calibrator, apply_regional_calibration, normalize_region
 from side_view_calibrator import apply_side_view_refinement
+from kaggle_tryon_engine import run_pose_aligned_tryon
 
 app = FastAPI(
     title="AI-Tailor REST API",
@@ -384,10 +385,26 @@ async def virtual_try_on_2d(
                     except OSError:
                         pass
         except Exception as e:
-            raise HTTPException(
-                status_code=503,
-                detail=f"AI Try-On (Hugging Face Space) đang bận hoặc hết lượt miễn phí ({str(e)}). Hãy thử lại sau hoặc bật Google Colab T4 trong TRYON_COLAB_URL.",
-            )
+            # 3. Dự phòng thông minh trên chính Kaggle GPU / Local (Keypoint R-CNN 17 khớp + Seamless Blending / GPU 1 Diffusion)
+            print(f"[TryOn-2D] HF Space bận ({e}) -> Chuyển sang Kaggle Local Pose-Aligned HD Engine...")
+            try:
+                out_bgr, local_provider = run_pose_aligned_tryon(
+                    person_bgr=p_img,
+                    garment_bgr=g_img,
+                    cloth_type=cloth_type,
+                    detector=MODELS.get("detector"),
+                    detector_device=MODELS.get("device", "cpu"),
+                )
+                ok_enc, enc_buf = cv2.imencode(".png", out_bgr)
+                if not ok_enc:
+                    raise RuntimeError("Lỗi mã hóa ảnh PNG đầu ra.")
+                result_b64 = base64.b64encode(enc_buf.tobytes()).decode("ascii")
+                provider_used = local_provider
+            except Exception as local_err:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Không thể xử lý AI Try-On 2D ({str(local_err)}).",
+                )
 
         return {
             "status": "success",

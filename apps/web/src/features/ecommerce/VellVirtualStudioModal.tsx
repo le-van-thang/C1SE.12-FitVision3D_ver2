@@ -50,6 +50,7 @@ import {
   type GarmentFitStyle,
 } from './studioCatalog';
 import { ImportGarmentPanel, type ImportedCustomGarment } from './ImportGarmentPanel';
+import { LiveArTryOnStage } from './LiveArTryOnStage';
 
 export interface VellVirtualStudioModalProps {
   isOpen: boolean;
@@ -66,7 +67,7 @@ export interface VellVirtualStudioModalProps {
   onAddToCart?: (product: FashionProduct, size: string) => void;
 }
 
-type StageMode = 'avatar3d' | 'photo' | 'lookbook';
+type StageMode = 'avatar3d' | 'live_ar' | 'photo' | 'lookbook';
 type StudioTab = 'outfits' | 'body' | 'dna' | 'atelier';
 
 interface StudioOutfitItem {
@@ -629,14 +630,15 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
 
   const activeTryOn2DUrl = tryOn2DResults[activeItemKey] || null;
 
-  const handleRunTryOn2D = async () => {
-    if (!cutoutResult?.originalDataUrl || isTryingOn2D) return;
+  const handleRunTryOn2D = async (overridePersonDataUrl?: string) => {
+    const sourceDataUrl = overridePersonDataUrl || cutoutResult?.originalDataUrl;
+    if (!sourceDataUrl || isTryingOn2D) return;
     setIsTryingOn2D(true);
     setTryOn2DError(null);
     try {
       const res = await requestVirtualTryOn2D({
-        personDataUrl: cutoutResult.originalDataUrl,
-        garmentImageUrl: currentLook.thumb,
+        personDataUrl: sourceDataUrl,
+        garmentImageUrl: currentLook.img || currentLook.thumb,
         garmentType: currentLook.garment3dType,
       });
       setTryOn2DResults((prev) => ({ ...prev, [activeItemKey]: res.resultDataUrl }));
@@ -648,6 +650,20 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
     } finally {
       setIsTryingOn2D(false);
     }
+  };
+
+  const handleCaptureFromLiveAr = (personDataUrl: string) => {
+    setUserPhotoName('live-ar-capture.jpg');
+    setCutoutResult({
+      cutoutDataUrl: personDataUrl,
+      originalDataUrl: personDataUrl,
+      foregroundRatio: 0.5,
+      width: 720,
+      height: 960,
+    });
+    setEnableCutout(false);
+    setStageMode('photo');
+    void handleRunTryOn2D(personDataUrl);
   };
 
   const handleDownloadTryOn2D = () => {
@@ -1045,6 +1061,17 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setStageMode('live_ar')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                    stageMode === 'live_ar' ? 'bg-cyan-500 text-slate-950 shadow-sm' : 'text-stone-200 hover:text-white'
+                  }`}
+                  title="Gương thử đồ Camera trực tiếp 30 FPS (0đ)"
+                >
+                  <Camera size={13} />
+                  <span>Gương Live</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setStageMode('photo')}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
                     stageMode === 'photo' ? 'bg-emerald-600 text-white shadow-sm' : 'text-stone-200 hover:text-white'
@@ -1107,6 +1134,23 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                       <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-rose-400 inline-block" /> {t('virtualStudioW1.fitTightLegend')}</span>
                     </div>
                   )}
+                </div>
+              )}
+
+              {stageMode === 'live_ar' && (
+                <div className="relative w-full h-full">
+                  <LiveArTryOnStage
+                    garmentName={currentLook.name}
+                    garmentImageUrl={currentLook.tryOnFlatImg || currentLook.img}
+                    garmentType={currentLook.garment3dType}
+                    gender={studioGender}
+                    fitStyle={currentLook.fitStyle}
+                    colorHex={currentLook.colorHex}
+                    recommendedSize={activeSize}
+                    fitPct={activeEval.pct}
+                    hasBodyProfile={hasBodyProfile}
+                    onCaptureForHdTryOn={handleCaptureFromLiveAr}
+                  />
                 </div>
               )}
 
@@ -1183,7 +1227,7 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <button
                             type="button"
-                            onClick={handleRunTryOn2D}
+                            onClick={() => void handleRunTryOn2D()}
                             disabled={isTryingOn2D}
                             className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 disabled:opacity-60 text-white font-extrabold flex items-center gap-1 cursor-pointer shadow-sm"
                           >
