@@ -514,7 +514,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600 leading-snug">
-                    Đứng xoay ngang 90° để AI đo thêm độ dày bụng/ngực (có thể bỏ qua nếu chỉ đo 1 ảnh).
+                    Xoay ngang 90°, <strong>khép gọn 2 tay dọc thân</strong> (không giơ tay chữ A) để AI đo sát độ dày eo &amp; bụng.
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -602,6 +602,9 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
                 {sideImage ? "✓ Đã chọn" : "Tùy chọn · Chuẩn eo"}
               </span>
             </div>
+            <p className="text-[11px] text-slate-600 leading-snug">
+              Xoay ngang 90°, <strong>khép gọn 2 tay dọc thân</strong> (không giơ tay chữ A).
+            </p>
             {sideImage ? (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-emerald-700 truncate">

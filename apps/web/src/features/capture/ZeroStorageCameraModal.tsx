@@ -568,10 +568,10 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
             {(dualViewEnabled || singlePoseMode === "side") && (
               <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full text-[11px] font-black bg-indigo-950/85 text-cyan-200 border border-cyan-400/50 backdrop-blur-md whitespace-nowrap">
                 {singlePoseMode === "side"
-                  ? "Góc Nghiêng 90° · Đứng xoay ngang"
+                  ? "Góc Nghiêng 90° · Khép gọn 2 tay dọc thân"
                   : poseStep === "front"
-                  ? "Bước 1/2 · Đứng thẳng (Chính diện)"
-                  : "✓ Đã chụp thẳng · Bước 2/2: Xoay nghiêng 90°"}
+                  ? "Bước 1/2 · Đứng thẳng dáng chữ A"
+                  : "Bước 2/2 · Xoay ngang 90°, khép tay dọc thân"}
               </div>
             )}
 
@@ -596,7 +596,7 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
                 </div>
                 <p className="mt-3 text-sm font-bold text-blue-200 bg-slate-900/85 px-4 py-1.5 rounded-full">
                   {poseStep === "side"
-                    ? "Xoay ngang 90° · Đứng thẳng, thả lỏng tay"
+                    ? "Xoay ngang 90° · Khép gọn 2 tay dọc thân"
                     : "Đứng thẳng dáng chữ A (dang tay 30°)"}
                 </p>
                 {pendingFrontResult && poseStep === "side" && (
