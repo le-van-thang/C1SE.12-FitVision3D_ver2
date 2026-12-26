@@ -24,6 +24,8 @@ import {
   Shirt,
   Wand2,
   Download,
+  Link2,
+  Palette,
 } from 'lucide-react';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/context/AuthContext';
@@ -38,6 +40,16 @@ import {
 } from '@/utils/bodyProfileStorage';
 import type { FashionProduct, ProductVariant, UserBodyProfile } from './types';
 import type { MeshParameter, Measurement } from '@/types/database.types';
+import {
+  REAL_STUDIO_CATALOG,
+  SIZE_LIST,
+  getGenderGarmentSpecs,
+  getFitStyleEaseOffset,
+  classifyHexColor,
+  type GarmentSizeKey,
+  type GarmentFitStyle,
+} from './studioCatalog';
+import { ImportGarmentPanel, type ImportedCustomGarment } from './ImportGarmentPanel';
 
 export interface VellVirtualStudioModalProps {
   isOpen: boolean;
@@ -54,7 +66,6 @@ export interface VellVirtualStudioModalProps {
   onAddToCart?: (product: FashionProduct, size: string) => void;
 }
 
-type GarmentSizeKey = 'XS' | 'S' | 'M' | 'L' | 'XL';
 type StageMode = 'avatar3d' | 'photo' | 'lookbook';
 type StudioTab = 'outfits' | 'body' | 'dna' | 'atelier';
 
@@ -65,29 +76,22 @@ interface StudioOutfitItem {
   category: string;
   garment3dType: 'top' | 'bottom' | 'full';
   genderTarget: 'male' | 'female' | 'unisex';
+  fitStyle?: GarmentFitStyle;
   tag: string;
   price: number;
   chest_ease: number;
   waist_ease: number;
   colorHex: string;
+  colorName?: string;
   img: string;
   thumb: string;
   fabric: string;
+  sourceUrl?: string;
   sourceProduct?: FashionProduct;
   variantSpecs?: Partial<Record<GarmentSizeKey, { chest: number; waist: number; hip: number }>>;
   tryOnFlatImg?: string;
   isFoldedOriginal?: boolean;
 }
-
-const DEFAULT_GARMENT_SPECS: Record<GarmentSizeKey, { chest: number; waist: number; hip: number }> = {
-  XS: { chest: 86, waist: 70, hip: 88 },
-  S: { chest: 92, waist: 75, hip: 93 },
-  M: { chest: 98, waist: 80, hip: 98 },
-  L: { chest: 104, waist: 86, hip: 103 },
-  XL: { chest: 110, waist: 92, hip: 109 },
-};
-
-const SIZE_LIST: GarmentSizeKey[] = ['XS', 'S', 'M', 'L', 'XL'];
 
 const CURATED_STUDIO_LOOKS: StudioOutfitItem[] = [
   {
@@ -221,14 +225,15 @@ const CURATED_STUDIO_LOOKS: StudioOutfitItem[] = [
 ];
 
 function mapProductToStudioItem(p: FashionProduct): StudioOutfitItem {
+  const genderSpecs = getGenderGarmentSpecs(p.gender_target === 'female' ? 'female' : 'male');
   const variantSpecs: Partial<Record<GarmentSizeKey, { chest: number; waist: number; hip: number }>> = {};
   (p.variants || []).forEach((v: ProductVariant) => {
     const lbl = v.size_label;
-    if (lbl === 'XS' || lbl === 'S' || lbl === 'M' || lbl === 'L' || lbl === 'XL') {
+    if (lbl === 'XS' || lbl === 'S' || lbl === 'M' || lbl === 'L' || lbl === 'XL' || lbl === 'XXL') {
       variantSpecs[lbl] = {
-        chest: v.spec?.chest_cm || DEFAULT_GARMENT_SPECS[lbl].chest,
-        waist: v.spec?.waist_cm || DEFAULT_GARMENT_SPECS[lbl].waist,
-        hip: v.spec?.hip_cm || DEFAULT_GARMENT_SPECS[lbl].hip,
+        chest: v.spec?.chest_cm || genderSpecs[lbl].chest,
+        waist: v.spec?.waist_cm || genderSpecs[lbl].waist,
+        hip: v.spec?.hip_cm || genderSpecs[lbl].hip,
       };
     }
   });
@@ -275,31 +280,41 @@ function evaluateSizeFit(
   look: StudioOutfitItem,
   sizeKey: GarmentSizeKey
 ) {
-  const spec = look.variantSpecs?.[sizeKey] || DEFAULT_GARMENT_SPECS[sizeKey];
+  const genderKey: 'male' | 'female' = userBody.gender === 'female' ? 'female' : 'male';
+  const baseSpec = look.variantSpecs?.[sizeKey] || getGenderGarmentSpecs(genderKey)[sizeKey];
+  const fitOffset = getFitStyleEaseOffset(look.fitStyle);
+  const spec = {
+    chest: baseSpec.chest + fitOffset,
+    waist: baseSpec.waist + fitOffset * 0.8,
+    hip: baseSpec.hip + fitOffset * 0.6,
+  };
   const isBottom = look.garment3dType === 'bottom';
   const chestDelta = Math.round((spec.chest - userBody.chest_cm) * 10) / 10;
-  const waistDelta = Math.round((spec.waist - (userBody.waist_cm + (isBottom ? 2.5 : 0))) * 10) / 10;
+  const waistDelta = Math.round((spec.waist - (userBody.waist_cm + (isBottom ? 2.0 : 0))) * 10) / 10;
   const hipDelta = Math.round((spec.hip - userBody.hip_cm) * 10) / 10;
 
   let score = 100;
   if (isBottom) {
-    if (waistDelta < 0) score -= 32;
+    if (waistDelta < 0) score -= 34;
+    if (hipDelta < 0) score -= 24;
     score -= Math.abs(waistDelta - look.waist_ease) * 3.5;
-    score -= Math.abs(hipDelta - 5) * 2.5;
+    score -= Math.abs(hipDelta - (genderKey === 'female' ? 4.5 : 5.0)) * 2.5;
     if ((userBody.height_cm >= 167 || (userBody.inseam_cm ?? 0) >= 76) && (sizeKey === 'XS' || sizeKey === 'S') && userBody.weight_kg >= 52) {
       score -= 14;
     }
   } else {
     if (chestDelta < 0.5) score -= 36;
-    score -= Math.abs(chestDelta - look.chest_ease) * 3.2;
-    score -= Math.abs(waistDelta - look.waist_ease) * 2.2;
+    if (waistDelta < 0.5) score -= 28;
+    score -= Math.abs(chestDelta - look.chest_ease) * 3.0;
+    score -= Math.abs(waistDelta - look.waist_ease) * 2.4;
+    if (look.garment3dType === 'full' && hipDelta < 1.0) score -= 24;
   }
 
   const pct = Math.max(55, Math.min(99, Math.round(score)));
-  const primaryDelta = isBottom ? waistDelta : chestDelta;
+  const primaryDelta = isBottom ? waistDelta : Math.min(chestDelta, waistDelta + 1.5);
   let status: 'tight' | 'ideal' | 'relaxed' = 'ideal';
   if (primaryDelta < 1.5) status = 'tight';
-  else if (primaryDelta > 8.5) status = 'relaxed';
+  else if (primaryDelta > (look.fitStyle === 'oversize' ? 14.0 : 8.5)) status = 'relaxed';
 
   return { sizeKey, spec, chestDelta, waistDelta, hipDelta, pct, status };
 }
@@ -332,11 +347,18 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
   const navigate = useNavigate();
   const photoInputRef = useRef<HTMLInputElement>(null);
 
-  // Build unified shop catalog: real Storefront Shop Products + VELL Studio Looks
+  const [customGarments, setCustomGarments] = useState<StudioOutfitItem[]>([]);
+  const [showImportPanel, setShowImportPanel] = useState<boolean>(false);
+
+  // Build unified shop catalog: Custom Imported (Shopee/Photo) + Storefront Shop Products + 12 Real Nam/Nữ Catalog + Curated
   const allStudioItems = useMemo(() => {
     const shopItems = products.map(mapProductToStudioItem);
-    return [...shopItems, ...CURATED_STUDIO_LOOKS];
-  }, [products]);
+    const realItems: StudioOutfitItem[] = REAL_STUDIO_CATALOG.map((item) => ({
+      ...item,
+      tryOnFlatImg: item.img,
+    }));
+    return [...customGarments, ...shopItems, ...realItems, ...CURATED_STUDIO_LOOKS];
+  }, [customGarments, products]);
 
   const shopNames = useMemo(() => {
     const set = new Set<string>();
@@ -471,9 +493,9 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
       id: `studio-live-${studioGender}`,
       measurement_id: 'studio-live',
       base_gender_mesh: isFem ? 'female_base' : 'male_base',
-      scale_chest: Math.round((effectiveUserBody.chest_cm / 88) * 1000) / 1000,
-      scale_waist: Math.round((effectiveUserBody.waist_cm / 80) * 1000) / 1000,
-      scale_hips: Math.round((effectiveUserBody.hip_cm / 94) * 1000) / 1000,
+      scale_chest: Math.round((effectiveUserBody.chest_cm / (isFem ? 84 : 92)) * 1000) / 1000,
+      scale_waist: Math.round((effectiveUserBody.waist_cm / (isFem ? 68 : 78)) * 1000) / 1000,
+      scale_hips: Math.round((effectiveUserBody.hip_cm / (isFem ? 92 : 94)) * 1000) / 1000,
       morph_payload: {},
       created_at: new Date().toISOString(),
     };
@@ -884,7 +906,7 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-5 gap-1 pt-0.5">
+                  <div className="grid grid-cols-6 gap-1 pt-0.5">
                     {SIZE_LIST.map((sz) => {
                       const isBest = sz === bestFitForCurrent.sizeKey;
                       const isCur = sz === activeSize;
@@ -936,6 +958,44 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                 <span className="font-bold text-stone-200 block mb-0.5">{t('virtualStudioW1.fabricLabel', { shop: currentLook.shopName })}</span>
                 <p className="text-white/90 font-medium leading-snug">{currentLook.fabric}</p>
               </div>
+
+              {/* AI Color Harmony Advice for active garment */}
+              {(() => {
+                const harmony = classifyHexColor(currentLook.colorHex);
+                return (
+                  <div className="p-2.5 rounded-xl bg-indigo-950/60 border border-indigo-400/25 text-[11px] space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-extrabold text-indigo-200 flex items-center gap-1">
+                        <Palette size={12} className="text-amber-300" />
+                        <span>Gợi ý phối màu</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-white">
+                        <i
+                          className="w-2.5 h-2.5 rounded-full border border-white/40 inline-block"
+                          style={{ backgroundColor: harmony.hex }}
+                        />
+                        {currentLook.colorName || harmony.colorName}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-stone-200 leading-snug">{harmony.note}</p>
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                      <span className="text-[9px] font-bold text-stone-400 uppercase">Phối đẹp với:</span>
+                      {harmony.recommendedMatches.map((m) => (
+                        <span
+                          key={m.name}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/10 text-[10px] font-bold text-stone-100"
+                        >
+                          <i
+                            className="w-2 h-2 rounded-full border border-white/40 inline-block"
+                            style={{ backgroundColor: m.hex }}
+                          />
+                          {m.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="p-2 rounded-2xl bg-stone-950/75 backdrop-blur-xl border border-white/20 flex items-center justify-around shadow-xl shrink-0">
@@ -1243,7 +1303,9 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                   </span>
                 </h3>
                 <span className="text-xs font-extrabold text-amber-300 font-mono block mt-0.5">
-                  {currentLook.price.toLocaleString('vi-VN')} ₫
+                  {currentLook.price > 0
+                    ? `${currentLook.price.toLocaleString('vi-VN')} ₫`
+                    : 'Đồ nhập từ Link / Ảnh'}
                   {hasBodyProfile && (
                     <span className="ml-2 text-emerald-300">
                       · {t('virtualStudioW1.sizeFitMatchInline', { size: activeSize, pct: activeEval.pct })}
@@ -1257,7 +1319,17 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                   BETA 3D
                 </span>
 
-                {currentLook.sourceProduct ? (
+                {currentLook.sourceUrl ? (
+                  <a
+                    href={currentLook.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 shadow-md transition-all"
+                  >
+                    <Link2 size={13} />
+                    <span>Mở link gốc ({activeSize})</span>
+                  </a>
+                ) : currentLook.sourceProduct ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -1286,6 +1358,92 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
           <div className="lg:col-span-4 p-4 sm:p-5 overflow-y-auto space-y-3.5 z-10 pointer-events-auto">
             {activeTab === 'outfits' && (
               <div className="space-y-3.5">
+                {/* Explicit Male / Female Body & Wardrobe Switcher */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-stone-950/85 border border-white/20">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudioGender('male');
+                      onUpdateGender?.('male');
+                      setSelectedSizeOverride(null);
+                      const firstMale = allStudioItems.find((it) => it.genderTarget === 'male');
+                      if (firstMale) handleSelectLook(firstMale.key);
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      studioGender === 'male'
+                        ? 'bg-blue-600 text-white shadow-md'
+                        : 'text-stone-300 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <User size={13} />
+                    <span>Đồ Nam (Form Nam)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudioGender('female');
+                      onUpdateGender?.('female');
+                      setSelectedSizeOverride(null);
+                      const firstFemale = allStudioItems.find((it) => it.genderTarget === 'female');
+                      if (firstFemale) handleSelectLook(firstFemale.key);
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      studioGender === 'female'
+                        ? 'bg-pink-600 text-white shadow-md'
+                        : 'text-stone-300 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <User size={13} />
+                    <span>Đồ Nữ (Form Nữ)</span>
+                  </button>
+                </div>
+
+                {/* Trigger / Panel: Import Product from Shopee / Lazada / TikTok / Image */}
+                {showImportPanel ? (
+                  <ImportGarmentPanel
+                    defaultGender={studioGender}
+                    onClose={() => setShowImportPanel(false)}
+                    onImportComplete={(imported: ImportedCustomGarment) => {
+                      const newItem: StudioOutfitItem = {
+                        key: imported.key,
+                        shopName: imported.shopName,
+                        name: imported.name,
+                        category: 'everyday',
+                        garment3dType: imported.garment3dType,
+                        genderTarget: imported.genderTarget,
+                        fitStyle: imported.fitStyle,
+                        tag: imported.shopName,
+                        price: 0,
+                        chest_ease: imported.fitStyle === 'oversize' ? 8.5 : imported.fitStyle === 'slim' ? 3.0 : 5.0,
+                        waist_ease: imported.fitStyle === 'oversize' ? 8.0 : imported.fitStyle === 'slim' ? 2.5 : 4.5,
+                        colorHex: imported.colorHex,
+                        colorName: imported.colorName,
+                        img: imported.img,
+                        thumb: imported.thumb,
+                        fabric: imported.fabric,
+                        sourceUrl: imported.sourceUrl,
+                        tryOnFlatImg: imported.img,
+                      };
+                      setCustomGarments((prev) => [newItem, ...prev]);
+                      setStudioGender(imported.genderTarget);
+                      setSelectedShop('all');
+                      setActiveCategory('all');
+                      setSelectedSizeOverride(null);
+                      handleSelectLook(newItem.key);
+                      setShowImportPanel(false);
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowImportPanel(true)}
+                    className="w-full py-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-cyan-500/25 via-blue-500/25 to-indigo-500/25 hover:from-cyan-500/35 hover:to-indigo-500/35 border border-cyan-400/50 text-cyan-100 text-xs font-black flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+                  >
+                    <Link2 size={14} className="text-cyan-300" />
+                    <span>+ Dán Link Shopee / Tải Ảnh Đồ Bất Kỳ</span>
+                  </button>
+                )}
+
                 {/* Per-Shop Fitting Room Selector */}
                 <div className="p-2.5 rounded-2xl bg-stone-950/75 border border-white/15 space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
