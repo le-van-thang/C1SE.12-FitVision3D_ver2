@@ -507,7 +507,7 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
           <button
             type="button"
             onClick={() => setAutoEnhance((v) => !v)}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               autoEnhance
                 ? "bg-amber-500/25 text-amber-200 border-amber-400/50"
                 : "bg-white/10 text-slate-300 border-white/20"
@@ -515,7 +515,7 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
             title="Tự động cân bằng sáng & làm nét ảnh trước khi gửi AI"
           >
             <Sparkles size={13} />
-            <span className="hidden xs:inline">Làm nét</span>
+            <span>{autoEnhance ? "Làm nét" : "Ảnh gốc"}</span>
           </button>
 
           <button
