@@ -80,6 +80,7 @@ export const AuthModal: React.FC = () => {
 
   // Track form submit attempts for empty required fields
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [copiedAppLink, setCopiedAppLink] = useState(false);
   const pendingSuccessBannerRef = useRef<string | null>(null);
   const prevTabRef = useRef<string | null>(null);
 
@@ -607,9 +608,8 @@ export const AuthModal: React.FC = () => {
 
   // 6. Handle Google Login với Google OAuth 2.0 Popup chuẩn quốc tế
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-  const [copiedAppLink, setCopiedAppLink] = useState(false);
 
-  const inAppBrowserName = React.useMemo(() => {
+  const inAppBrowserName = (() => {
     if (typeof navigator === 'undefined') return null;
     const ua = navigator.userAgent || '';
     if (/Zalo/i.test(ua)) return 'Zalo';
@@ -618,7 +618,7 @@ export const AuthModal: React.FC = () => {
     if (/BytedanceWebview|musical_ly|TikTok/i.test(ua)) return 'TikTok';
     if (/Line\/|MicroMessenger/i.test(ua)) return 'In-App Browser';
     return null;
-  }, []);
+  })();
 
   const handleCopyCurrentUrl = async () => {
     try {
