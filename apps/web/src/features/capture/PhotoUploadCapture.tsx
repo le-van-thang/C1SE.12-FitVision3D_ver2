@@ -58,6 +58,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
   const { t } = useI18n();
   const [frontImage, setFrontImage] = useState<{ file: File | Blob; url: string; name: string } | null>(null);
   const [sideImage, setSideImage] = useState<{ file: File | Blob; url: string; name: string } | null>(null);
+  const [photoCountMode, setPhotoCountMode] = useState<"single" | "dual">("single");
   // Luôn để trống 2 ô nhập tay (không tự điền ngược số đo ước lượng của lần quét trước)
   const [height, setHeight] = useState<string>("");
   const [weight, setWeight] = useState<string>("");
@@ -217,6 +218,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
     });
 
     if (result.sideBlob) {
+      setPhotoCountMode("dual");
       const sideUrl = result.sidePreviewUrl ?? URL.createObjectURL(result.sideBlob);
       setSideImage((prev) => {
         if (prev?.url && prev.url.startsWith("blob:")) {
@@ -328,6 +330,34 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
           </button>
         </div>
 
+        {/* Thanh chuyển chế độ 1 Ảnh / 2 Ảnh (Thẳng + Nghiêng 90°) — Luôn rõ ràng ngay từ đầu trên mọi điện thoại */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-300/80">
+          <button
+            type="button"
+            disabled={isProcessing}
+            onClick={() => setPhotoCountMode("single")}
+            className={`py-2 px-2 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+              photoCountMode === "single"
+                ? "bg-white text-slate-900 shadow-xs border border-slate-200"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            1 Ảnh (Nhanh)
+          </button>
+          <button
+            type="button"
+            disabled={isProcessing}
+            onClick={() => setPhotoCountMode("dual")}
+            className={`py-2 px-2 rounded-lg text-[11px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 ${
+              photoCountMode === "dual"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-slate-700 hover:text-slate-950"
+            }`}
+          >
+            <span>2 Ảnh (Thẳng + Nghiêng)</span>
+          </button>
+        </div>
+
         {/* Direct In-App Zero-Storage Camera Trigger (Chụp HD / 2 Góc / Quay 3s — Không lưu vào máy) */}
         <button
           type="button"
@@ -422,92 +452,97 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
             </div>
           </div>
 
-          {/* Tùy chọn gọn nhẹ trên Mobile: Thêm Ảnh Góc Nghiêng 90° (chỉ hiện sau khi đã có ảnh chính diện) */}
-          <div className="rounded-xl border border-dashed border-cyan-400/80 bg-cyan-50/50 px-3 py-2 flex items-center justify-between gap-2">
-            <input
-              ref={sideInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => e.target.files?.[0] && handleSideFile(e.target.files[0])}
-            />
-            {sideImage ? (
-              <>
-                <div className="flex items-center gap-2 min-w-0">
-                  {privacyHidePreview ? (
-                    <div className="w-8 h-8 rounded-lg bg-indigo-950 text-indigo-300 flex items-center justify-center shrink-0">
-                      <ShieldCheck size={14} />
+          {/* Thẻ Ảnh Góc Nghiêng 90° (hiển thị rõ nét khi ở chế độ 2 Ảnh hoặc khi đã có ảnh nghiêng) */}
+          {(photoCountMode === "dual" || sideImage) && (
+            <div className="rounded-2xl border-2 border-blue-500/80 bg-blue-50/70 p-3 space-y-2.5 shadow-xs">
+              <input
+                ref={sideInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => e.target.files?.[0] && handleSideFile(e.target.files[0])}
+              />
+              {sideImage ? (
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {privacyHidePreview ? (
+                      <div className="w-10 h-10 rounded-xl bg-indigo-950 text-indigo-300 flex items-center justify-center shrink-0 border border-indigo-400/40">
+                        <ShieldCheck size={18} />
+                      </div>
+                    ) : (
+                      <img
+                        src={sideImage.url}
+                        alt="Side 90deg Preview"
+                        className="w-10 h-10 rounded-xl object-cover border-2 border-emerald-400 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-emerald-800">
+                        ✓ Đã có ảnh góc nghiêng 90°
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        Đo chính xác độ dày ngực, eo &amp; bụng
+                      </p>
                     </div>
-                  ) : (
-                    <img
-                      src={sideImage.url}
-                      alt="Side 90deg Preview"
-                      className="w-8 h-8 rounded-lg object-cover border border-cyan-300 shrink-0"
-                    />
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-black text-emerald-800 truncate">
-                      ✓ Đã thêm góc nghiêng 90°
-                    </p>
-                    <p className="text-[10px] text-slate-600 truncate">
-                      Tăng độ chính xác vòng eo &amp; bụng
-                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => sideInputRef.current?.click()}
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Đổi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSideImage(null)}
+                      className="p-1.5 rounded-lg bg-rose-500 text-white hover:bg-rose-600 cursor-pointer"
+                      aria-label="Xóa ảnh nghiêng"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => sideInputRef.current?.click()}
-                    className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    Đổi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSideImage(null)}
-                    className="p-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 cursor-pointer"
-                    aria-label="Xóa ảnh nghiêng"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-black text-slate-800 truncate">
-                    + Ảnh nghiêng 90° <span className="font-semibold text-cyan-700">(Tùy chọn)</span>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-black text-slate-900">
+                      Bước 2: Ảnh góc nghiêng 90°
+                    </p>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-300">
+                      Tùy chọn · Chuẩn eo
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    Đứng xoay ngang 90° để AI đo thêm độ dày bụng/ngực (có thể bỏ qua nếu chỉ đo 1 ảnh).
                   </p>
-                  <p className="text-[10px] text-slate-500 truncate">
-                    Giúp đo vòng eo / bụng sát hơn · Bỏ qua vẫn quét 1 ảnh bình thường
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={isProcessing}
-                    onClick={() => {
-                      setCameraSinglePose("side");
-                      setCameraOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[10.5px] font-bold cursor-pointer"
-                  >
-                    <Camera size={11} />
-                    <span>Chụp</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isProcessing}
-                    onClick={() => sideInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-[10.5px] font-bold cursor-pointer"
-                  >
-                    <UploadCloud size={11} />
-                    <span>Ảnh</span>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => {
+                        setCameraSinglePose("side");
+                        setCameraOpen(true);
+                      }}
+                      className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <Camera size={14} />
+                      <span>Chụp nghiêng 90°</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => sideInputRef.current?.click()}
+                      className="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 border-2 border-slate-300 text-slate-800 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <UploadCloud size={14} />
+                      <span>Chọn từ máy</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
         ) : (
           <div
@@ -542,8 +577,69 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
               {t("cap.uploadPrompt", "Chọn hoặc kéo thả ảnh chụp toàn thân")}
             </p>
             <p className="text-[11px] text-slate-500 font-medium">
-              {t("cap.uploadSub", "1 ảnh dáng chữ A nhìn thẳng • Tự động trích xuất số đo 3D")}
+              {photoCountMode === "dual"
+                ? "Bước 1: Chọn ảnh chính diện A-Pose • Bước 2: Thêm ảnh nghiêng 90° bên dưới"
+                : t("cap.uploadSub", "1 ảnh dáng chữ A nhìn thẳng • Tự động trích xuất số đo 3D")}
             </p>
+          </div>
+        )}
+
+        {/* Khi người dùng chọn tab "2 Ảnh" nhưng chưa tải ảnh chính diện -> vẫn hiện sẵn ô Bước 2 rõ ràng! */}
+        {!frontImage && photoCountMode === "dual" && (
+          <div className="rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/60 p-3.5 space-y-2">
+            <input
+              ref={sideInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => e.target.files?.[0] && handleSideFile(e.target.files[0])}
+            />
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-black text-slate-900">
+                Bước 2: Ảnh góc nghiêng 90°
+              </p>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-300">
+                {sideImage ? "✓ Đã chọn" : "Tùy chọn · Chuẩn eo"}
+              </span>
+            </div>
+            {sideImage ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-emerald-700 truncate">
+                  ✓ {privacyHidePreview ? "RAM_SIDE_PROTECTED" : sideImage.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSideImage(null)}
+                  className="px-2 py-1 rounded-lg bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
+                >
+                  Xóa
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={() => {
+                    setCameraSinglePose("side");
+                    setCameraOpen(true);
+                  }}
+                  className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Camera size={14} />
+                  <span>Chụp nghiêng 90°</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={() => sideInputRef.current?.click()}
+                  className="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 border-2 border-slate-300 text-slate-800 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <UploadCloud size={14} />
+                  <span>Chọn từ máy</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
