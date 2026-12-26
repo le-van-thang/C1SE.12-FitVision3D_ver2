@@ -32,6 +32,7 @@ export type BodyRegionProfile = "vn_asia" | "international";
 export interface PhotoUploadCaptureProps {
   onScan: (params: {
     frontFile: File | Blob;
+    sideFile?: File | Blob;
     height_cm?: number;
     weight_kg?: number;
     gender: "male" | "female" | "neutral";
@@ -56,12 +57,14 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
 }) => {
   const { t } = useI18n();
   const [frontImage, setFrontImage] = useState<{ file: File | Blob; url: string; name: string } | null>(null);
+  const [sideImage, setSideImage] = useState<{ file: File | Blob; url: string; name: string } | null>(null);
   // Luôn để trống 2 ô nhập tay (không tự điền ngược số đo ước lượng của lần quét trước)
   const [height, setHeight] = useState<string>("");
   const [weight, setWeight] = useState<string>("");
   const [gender, setGender] = useState<"male" | "female" | "neutral">(initialGender);
   const [region, setRegion] = useState<BodyRegionProfile>(initialRegion);
   const [cameraOpen, setCameraOpen] = useState<boolean>(false);
+  const [cameraSinglePose, setCameraSinglePose] = useState<"front" | "side" | undefined>(undefined);
   const [privacyHidePreview, setPrivacyHidePreview] = useState<boolean>(true);
   const [captureMeta, setCaptureMeta] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState<boolean>(false);
@@ -134,6 +137,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
   };
 
   const frontInputRef = useRef<HTMLInputElement>(null);
+  const sideInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     return () => {
@@ -142,6 +146,25 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
       }
     };
   }, [frontImage?.url]);
+
+  useEffect(() => {
+    return () => {
+      if (sideImage?.url && sideImage.url.startsWith("blob:")) {
+        URL.revokeObjectURL(sideImage.url);
+      }
+    };
+  }, [sideImage?.url]);
+
+  const handleSideFile = (file: File) => {
+    if (!file.type.startsWith("image/")) return;
+    const url = URL.createObjectURL(file);
+    setSideImage((prev) => {
+      if (prev?.url && prev.url.startsWith("blob:")) {
+        URL.revokeObjectURL(prev.url);
+      }
+      return { file, url, name: file.name };
+    });
+  };
 
   const handleFrontFile = (file: File) => {
     if (!file.type.startsWith("image/")) return;
@@ -156,10 +179,29 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
   };
 
   const handleZeroStorageCapture = (result: ZeroStorageCaptureResult) => {
+    const wasSideOnly = cameraSinglePose === "side";
     setCameraOpen(false);
+    setCameraSinglePose(undefined);
     setPrivacyHidePreview(result.privacyShieldUsed || privacyHidePreview);
+
+    // Trường hợp người dùng mở camera chỉ để bổ sung Ảnh Nghiêng 90°
+    if (wasSideOnly) {
+      const sideUrl = result.previewUrl ?? URL.createObjectURL(result.blob);
+      setSideImage((prev) => {
+        if (prev?.url && prev.url.startsWith("blob:")) {
+          URL.revokeObjectURL(prev.url);
+        }
+        return { file: result.blob, url: sideUrl, name: "ram_side_90deg.jpg" };
+      });
+      return;
+    }
+
     const url = result.previewUrl ?? URL.createObjectURL(result.blob);
-    const modeLabel = result.mode === "video_best_frame" ? "Quay 3s · Khung nét nhất" : "Chụp HD trực tiếp";
+    const modeLabel = result.sideBlob
+      ? "Chụp 2 góc (Thẳng + Nghiêng 90°)"
+      : result.mode === "video_best_frame"
+      ? "Quay 3s · Khung nét nhất"
+      : "Chụp HD trực tiếp";
     setCaptureMeta(
       `${modeLabel} · Nét ${result.quality.overallScore}/100${result.enhanced ? " · Đã làm nét AI" : ""}`
     );
@@ -173,6 +215,16 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
         name: result.mode === "video_best_frame" ? "ram_video_best_frame.jpg" : "ram_hd_capture.jpg",
       };
     });
+
+    if (result.sideBlob) {
+      const sideUrl = result.sidePreviewUrl ?? URL.createObjectURL(result.sideBlob);
+      setSideImage((prev) => {
+        if (prev?.url && prev.url.startsWith("blob:")) {
+          URL.revokeObjectURL(prev.url);
+        }
+        return { file: result.sideBlob!, url: sideUrl, name: "ram_side_90deg.jpg" };
+      });
+    }
 
     // Tự động kích hoạt đo 3D 1 chạm ngay trên RAM (không cần bấm thêm nếu không bắt buộc nhập H/W)
     const parsedH = height.trim() ? parseFloat(height) : undefined;
@@ -188,6 +240,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
     if (!requireBiometrics || (validH !== undefined && validW !== undefined)) {
       onScan({
         frontFile: result.blob,
+        sideFile: result.sideBlob,
         height_cm: validH,
         weight_kg: validW,
         gender,
@@ -237,6 +290,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
 
     onScan({
       frontFile: frontImage.file,
+      sideFile: sideImage?.file,
       height_cm: finalHeight,
       weight_kg: finalWeight,
       gender,
@@ -274,11 +328,14 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
           </button>
         </div>
 
-        {/* Direct In-App Zero-Storage Camera Trigger (Chụp HD / Quay 3s — Không lưu vào máy) */}
+        {/* Direct In-App Zero-Storage Camera Trigger (Chụp HD / 2 Góc / Quay 3s — Không lưu vào máy) */}
         <button
           type="button"
           disabled={isProcessing}
-          onClick={() => setCameraOpen(true)}
+          onClick={() => {
+            setCameraSinglePose(undefined);
+            setCameraOpen(true);
+          }}
           className="w-full py-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50"
         >
           <Camera size={15} />
@@ -287,6 +344,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
         </button>
 
         {frontImage ? (
+          <div className="space-y-2">
           <div className="relative rounded-2xl overflow-hidden border-2 border-slate-300 bg-slate-100 h-56 sm:h-60 flex items-center justify-center shadow-xs">
             {privacyHidePreview ? (
               <div className="w-full h-full bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white flex flex-col items-center justify-center p-5 text-center gap-2.5">
@@ -339,6 +397,7 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
                   type="button"
                   onClick={() => {
                     setFrontImage(null);
+                    setSideImage(null);
                     setCaptureMeta(null);
                     setHeight("");
                     setWeight("");
@@ -362,6 +421,94 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
               <span>{t("cap.photoVerified", "Ảnh hợp lệ")}</span>
             </div>
           </div>
+
+          {/* Tùy chọn gọn nhẹ trên Mobile: Thêm Ảnh Góc Nghiêng 90° (chỉ hiện sau khi đã có ảnh chính diện) */}
+          <div className="rounded-xl border border-dashed border-cyan-400/80 bg-cyan-50/50 px-3 py-2 flex items-center justify-between gap-2">
+            <input
+              ref={sideInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => e.target.files?.[0] && handleSideFile(e.target.files[0])}
+            />
+            {sideImage ? (
+              <>
+                <div className="flex items-center gap-2 min-w-0">
+                  {privacyHidePreview ? (
+                    <div className="w-8 h-8 rounded-lg bg-indigo-950 text-indigo-300 flex items-center justify-center shrink-0">
+                      <ShieldCheck size={14} />
+                    </div>
+                  ) : (
+                    <img
+                      src={sideImage.url}
+                      alt="Side 90deg Preview"
+                      className="w-8 h-8 rounded-lg object-cover border border-cyan-300 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-black text-emerald-800 truncate">
+                      ✓ Đã thêm góc nghiêng 90°
+                    </p>
+                    <p className="text-[10px] text-slate-600 truncate">
+                      Tăng độ chính xác vòng eo &amp; bụng
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => sideInputRef.current?.click()}
+                    className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Đổi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSideImage(null)}
+                    className="p-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 cursor-pointer"
+                    aria-label="Xóa ảnh nghiêng"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black text-slate-800 truncate">
+                    + Ảnh nghiêng 90° <span className="font-semibold text-cyan-700">(Tùy chọn)</span>
+                  </p>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    Giúp đo vòng eo / bụng sát hơn · Bỏ qua vẫn quét 1 ảnh bình thường
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => {
+                      setCameraSinglePose("side");
+                      setCameraOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[10.5px] font-bold cursor-pointer"
+                  >
+                    <Camera size={11} />
+                    <span>Chụp</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => sideInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-[10.5px] font-bold cursor-pointer"
+                  >
+                    <UploadCloud size={11} />
+                    <span>Ảnh</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
         ) : (
           <div
             onDragOver={(e) => {
@@ -618,8 +765,12 @@ export const PhotoUploadCapture: React.FC<PhotoUploadCaptureProps> = ({
 
       <ZeroStorageCameraModal
         isOpen={cameraOpen}
-        onClose={() => setCameraOpen(false)}
+        onClose={() => {
+          setCameraOpen(false);
+          setCameraSinglePose(undefined);
+        }}
         onCaptureComplete={handleZeroStorageCapture}
+        singlePoseMode={cameraSinglePose}
       />
     </div>
   );

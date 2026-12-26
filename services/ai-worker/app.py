@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.join(CURRENT_DIR, 'common'))
 
 from run_measurement import load_detector, load_smpler_x_model, detect_person, extract_3d_mesh, compute_measurements, InvalidSubjectError
 from vn_calibrator import load_vn_calibrator, apply_regional_calibration, normalize_region
+from side_view_calibrator import apply_side_view_refinement
 
 app = FastAPI(
     title="AI-Tailor REST API",
@@ -113,6 +114,7 @@ def service_info():
 @app.post("/api/v1/measure")
 async def extract_measurements(
     file: UploadFile = File(..., description="File ảnh toàn thân chụp dáng chữ A"),
+    side_file: Optional[UploadFile] = File(None, description="Ảnh góc nghiêng 90° (tùy chọn — tăng độ chính xác vòng eo/bụng)"),
     height_cm: Optional[float] = Form(None, description="Chiều cao thực tế (cm) để đạt độ chính xác 100%"),
     weight_kg: Optional[float] = Form(None, description="Cân nặng thực tế (kg) để tinh chỉnh độ dày cơ thể"),
     gender: Optional[str] = Form("neutral", description="Giới tính giải phẫu: neutral, male, hoặc female"),
@@ -163,7 +165,7 @@ async def extract_measurements(
             device=device
         )
 
-        # 4. Rẽ nhánh hiệu chỉnh theo Khu vực thể trạng (vn_asia -> AnthCalibNet v2 | international -> SMPLer-X gốc)
+        # 4. Rẽ nhánh hiệu chỉnh theo Khu vực thể trạng (vn_asia -> AnthCalibNet v3 | international -> SMPLer-X gốc)
         results, calibration_info = apply_regional_calibration(
             results=results,
             height_cm_input=height_cm,
@@ -172,6 +174,31 @@ async def extract_measurements(
             region=region,
             models_dir=MODELS_DIR,
         )
+
+        # 5. Nếu có gửi kèm ảnh góc nghiêng 90° -> tinh chỉnh độ dày vòng ngực/eo/mông trên RAM (Zero-Retention)
+        if side_file is not None:
+            try:
+                side_bytes = await side_file.read()
+                if side_bytes:
+                    side_arr = np.frombuffer(side_bytes, np.uint8)
+                    side_img = cv2.imdecode(side_arr, cv2.IMREAD_COLOR)
+                    if side_img is not None:
+                        side_box = detect_person(detector, side_img)
+                        results, side_info = apply_side_view_refinement(
+                            results=results,
+                            side_img_bgr=side_img,
+                            side_box_xywh=side_box,
+                            gender=gender or "neutral",
+                        )
+                        calibration_info["side_view"] = side_info
+                        del side_img
+                    del side_arr
+                del side_bytes
+            except Exception as side_err:
+                calibration_info["side_view"] = {
+                    "applied": False,
+                    "reason": f"Bỏ qua ảnh nghiêng do lỗi nhận diện: {str(side_err)[:120]}",
+                }
     except InvalidSubjectError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:

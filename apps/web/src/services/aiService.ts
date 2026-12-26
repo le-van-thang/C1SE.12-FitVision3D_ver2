@@ -74,6 +74,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function buildMeasureFormData(params: {
   frontFile: File | Blob;
+  sideFile?: File | Blob;
   height_cm?: number;
   weight_kg?: number;
   gender: "male" | "female" | "neutral";
@@ -81,6 +82,9 @@ function buildMeasureFormData(params: {
 }): FormData {
   const formData = new FormData();
   formData.append("file", params.frontFile);
+  if (params.sideFile) {
+    formData.append("side_file", params.sideFile);
+  }
   if (params.height_cm !== undefined && Number.isFinite(params.height_cm) && params.height_cm > 0) {
     formData.append("height_cm", String(params.height_cm));
   }
@@ -246,6 +250,7 @@ function buildFormulaFallbackMeasurement(
 
 async function runViaAsyncGatewayQueue(params: {
   frontFile: File | Blob;
+  sideFile?: File | Blob;
   height_cm?: number;
   weight_kg?: number;
   gender: "male" | "female" | "neutral";
@@ -339,6 +344,7 @@ async function resolveActivePlatformConfig() {
 
 async function tryDirectLocalAiEndpoints(params: {
   frontFile: File | Blob;
+  sideFile?: File | Blob;
   height_cm?: number;
   weight_kg?: number;
   gender: "male" | "female" | "neutral";
@@ -384,6 +390,7 @@ async function tryDirectLocalAiEndpoints(params: {
  */
 export async function runAiMeasurement(params: {
   frontFile: File | Blob;
+  sideFile?: File | Blob;
   height_cm?: number;
   weight_kg?: number;
   gender: "male" | "female" | "neutral";

@@ -174,6 +174,7 @@ export const Dashboard: React.FC = () => {
   const handleScan = useCallback(
     async (params: {
       frontFile: File | Blob;
+      sideFile?: File | Blob;
       height_cm?: number;
       weight_kg?: number;
       gender: "male" | "female" | "neutral";

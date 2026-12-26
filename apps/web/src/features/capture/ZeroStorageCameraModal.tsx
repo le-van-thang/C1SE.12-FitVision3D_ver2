@@ -33,6 +33,8 @@ import {
 export interface ZeroStorageCaptureResult {
   blob: Blob;
   previewUrl: string | null; // null if privacyShield is ON (never displayed on screen!)
+  sideBlob?: Blob;
+  sidePreviewUrl?: string | null;
   privacyShieldUsed: boolean;
   enhanced: boolean;
   mode: "photo" | "video_best_frame";
@@ -43,18 +45,47 @@ export interface ZeroStorageCameraModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCaptureComplete: (result: ZeroStorageCaptureResult) => void;
+  /** Mở thẳng ở chế độ chụp 1 góc nghiêng (khi bấm từ thẻ Ảnh nghiêng tùy chọn) */
+  singlePoseMode?: "front" | "side";
+}
+
+function playSoftBeep(freq = 880, durationMs = 110) {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq;
+    gain.gain.value = 0.08;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    window.setTimeout(() => {
+      osc.stop();
+      void ctx.close().catch(() => undefined);
+    }, durationMs);
+  } catch {
+    // ignore audio restrictions on muted mobile devices
+  }
 }
 
 export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
   isOpen,
   onClose,
   onCaptureComplete,
+  singlePoseMode,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const countdownTimerRef = useRef<number | null>(null);
 
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
   const [captureMode, setCaptureMode] = useState<"photo" | "video">("photo");
+  const [dualViewEnabled, setDualViewEnabled] = useState<boolean>(false);
+  const [poseStep, setPoseStep] = useState<"front" | "side">("front");
+  const [pendingFrontResult, setPendingFrontResult] = useState<ZeroStorageCaptureResult | null>(null);
   const [autoEnhance, setAutoEnhance] = useState<boolean>(true);
   const [flashOn, setFlashOn] = useState<boolean>(false);
   const [hasHardwareTorch, setHasHardwareTorch] = useState<boolean>(false);
@@ -153,17 +184,30 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
   // Sync modal open/close with camera lifecycle
   useEffect(() => {
     if (!isOpen) {
+      if (countdownTimerRef.current) {
+        window.clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
       stopStream();
       setCountdown(null);
       setIsCapturing(false);
       setVideoProgress(0);
+      setPendingFrontResult(null);
+      setPoseStep(singlePoseMode === "side" ? "side" : "front");
+      if (singlePoseMode === "side") setDualViewEnabled(false);
       return;
     }
+    setPoseStep(singlePoseMode === "side" ? "side" : "front");
+    if (singlePoseMode === "side") setDualViewEnabled(false);
     void startStream(facingMode);
     return () => {
+      if (countdownTimerRef.current) {
+        window.clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
       stopStream();
     };
-  }, [isOpen, facingMode, startStream, stopStream]);
+  }, [isOpen, facingMode, singlePoseMode, startStream, stopStream]);
 
   // Toggle hardware torch live when user presses flash button on Android rear camera
   useEffect(() => {
@@ -254,7 +298,54 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
 
       if (finalCanvas !== rawCanvas) wipeCanvas(finalCanvas);
       wipeCanvas(rawCanvas);
+      playSoftBeep(920, 120);
+
+      // Nếu bật chế độ 2 góc và vừa chụp xong Ảnh 1 (chính diện) -> tự chuyển sang bước chụp Nghiêng 90°!
+      if (dualViewEnabled && poseStep === "front" && singlePoseMode !== "side") {
+        const frontRes: ZeroStorageCaptureResult = {
+          blob,
+          previewUrl,
+          privacyShieldUsed: false,
+          enhanced: autoEnhance,
+          mode: "photo",
+          quality,
+        };
+        setPendingFrontResult(frontRes);
+        setPoseStep("side");
+        setIsCapturing(false);
+
+        // Tự động đếm ngược 4 giây để 1 người tự xoay ngang 90° không cần chạm điện thoại
+        let rem = 4;
+        setCountdown(rem);
+        countdownTimerRef.current = window.setInterval(() => {
+          rem -= 1;
+          if (rem <= 0) {
+            if (countdownTimerRef.current) {
+              window.clearInterval(countdownTimerRef.current);
+              countdownTimerRef.current = null;
+            }
+            setCountdown(null);
+            // Trigger capture for side step via DOM button click to read latest closure safely
+            document.getElementById("fv3d-cam-shutter-btn")?.click();
+          } else {
+            playSoftBeep(660, 70);
+            setCountdown(rem);
+          }
+        }, 1000);
+        return;
+      }
+
       stopStream();
+
+      if (pendingFrontResult && poseStep === "side") {
+        onCaptureComplete({
+          ...pendingFrontResult,
+          sideBlob: blob,
+          sidePreviewUrl: previewUrl,
+        });
+        setPendingFrontResult(null);
+        return;
+      }
 
       onCaptureComplete({
         blob,
@@ -270,7 +361,7 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
     } finally {
       setIsCapturing(false);
     }
-  }, [flashOn, hasHardwareTorch, facingMode, autoEnhance, stopStream, onCaptureComplete]);
+  }, [flashOn, hasHardwareTorch, facingMode, autoEnhance, dualViewEnabled, poseStep, singlePoseMode, pendingFrontResult, stopStream, onCaptureComplete]);
 
   const executeSmartVideoCapture = useCallback(async () => {
     const video = videoRef.current;
@@ -332,24 +423,47 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
     }
   }, [autoEnhance, stopStream, onCaptureComplete]);
 
+  const handleSkipSideAndFinish = () => {
+    if (countdownTimerRef.current) {
+      window.clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdown(null);
+    if (pendingFrontResult) {
+      const done = pendingFrontResult;
+      setPendingFrontResult(null);
+      stopStream();
+      onCaptureComplete(done);
+    }
+  };
+
   const handleTrigger = () => {
     if (isCapturing || isStarting || cameraError) return;
+    // Khi đang ở bước 2 tự động (đã chụp xong ảnh thẳng) mà nút shutter được gọi -> chụp luôn ảnh nghiêng
+    if (pendingFrontResult && poseStep === "side" && countdown === null) {
+      void executePhotoCapture();
+      return;
+    }
     if (timerSec === 0) {
-      if (captureMode === "photo") void executePhotoCapture();
+      if (captureMode === "photo" || dualViewEnabled) void executePhotoCapture();
       else void executeSmartVideoCapture();
       return;
     }
 
     let remaining = timerSec;
     setCountdown(remaining);
-    const tick = window.setInterval(() => {
+    countdownTimerRef.current = window.setInterval(() => {
       remaining -= 1;
       if (remaining <= 0) {
-        window.clearInterval(tick);
+        if (countdownTimerRef.current) {
+          window.clearInterval(countdownTimerRef.current);
+          countdownTimerRef.current = null;
+        }
         setCountdown(null);
-        if (captureMode === "photo") void executePhotoCapture();
+        if (captureMode === "photo" || dualViewEnabled) void executePhotoCapture();
         else void executeSmartVideoCapture();
       } else {
+        playSoftBeep(660, 70);
         setCountdown(remaining);
       }
     }, 1000);
@@ -442,13 +556,24 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
               }}
             />
 
-            {/* A-Pose Alignment Guide Overlay */}
+            {/* A-Pose / Side-View Alignment Guide Overlay */}
             <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-4">
               <PoseGuideOverlay
-                mode="front"
+                mode={poseStep}
                 isAligned={liveQuality ? !liveQuality.isBlurry && !liveQuality.isTooDark : false}
               />
             </div>
+
+            {/* Active Pose Step Badge (gọn đẹp trên mobile) */}
+            {(dualViewEnabled || singlePoseMode === "side") && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full text-[11px] font-black bg-indigo-950/85 text-cyan-200 border border-cyan-400/50 backdrop-blur-md whitespace-nowrap">
+                {singlePoseMode === "side"
+                  ? "Góc Nghiêng 90° · Đứng xoay ngang"
+                  : poseStep === "front"
+                  ? "Bước 1/2 · Đứng thẳng (Chính diện)"
+                  : "✓ Đã chụp thẳng · Bước 2/2: Xoay nghiêng 90°"}
+              </div>
+            )}
 
             {/* Live Quality Meter Pill */}
             {liveQuality && !isCapturing && countdown === null && (
@@ -465,13 +590,24 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
 
             {/* Countdown Big Overlay */}
             {countdown !== null && (
-              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/40 backdrop-blur-[2px]">
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/40 backdrop-blur-[2px] px-4 text-center">
                 <div className="text-8xl font-black text-white drop-shadow-2xl animate-pulse">
                   {countdown}
                 </div>
-                <p className="mt-3 text-sm font-bold text-blue-200 bg-slate-900/80 px-4 py-1.5 rounded-full">
-                  Đứng thẳng dáng chữ A (dang tay 30°)
+                <p className="mt-3 text-sm font-bold text-blue-200 bg-slate-900/85 px-4 py-1.5 rounded-full">
+                  {poseStep === "side"
+                    ? "Xoay ngang 90° · Đứng thẳng, thả lỏng tay"
+                    : "Đứng thẳng dáng chữ A (dang tay 30°)"}
                 </p>
+                {pendingFrontResult && poseStep === "side" && (
+                  <button
+                    type="button"
+                    onClick={handleSkipSideAndFinish}
+                    className="mt-4 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/30 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Bỏ qua góc nghiêng · Dùng 1 ảnh luôn
+                  </button>
+                )}
               </div>
             )}
 
@@ -506,35 +642,62 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
 
       {/* Bottom Controls Bar */}
       <div className="relative z-20 bg-slate-950/95 border-t border-white/10 px-4 pt-3 pb-4 space-y-3">
-        {/* Mode Switcher: Photo vs 3s Smart Video */}
-        <div className="flex items-center justify-center gap-2">
-          <button
-            type="button"
-            disabled={isCapturing}
-            onClick={() => setCaptureMode("photo")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black transition-all cursor-pointer ${
-              captureMode === "photo"
-                ? "bg-white text-slate-950"
-                : "bg-white/10 text-slate-300 hover:bg-white/20"
-            }`}
-          >
-            <Camera size={13} />
-            <span>Chụp Ảnh Nét</span>
-          </button>
-          <button
-            type="button"
-            disabled={isCapturing}
-            onClick={() => setCaptureMode("video")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black transition-all cursor-pointer ${
-              captureMode === "video"
-                ? "bg-blue-500 text-white"
-                : "bg-white/10 text-slate-300 hover:bg-white/20"
-            }`}
-          >
-            <Video size={13} />
-            <span>Quay 3s Tự Chọn Khung Nét</span>
-          </button>
-        </div>
+        {/* Mode Switcher: 1 Ảnh | 2 Ảnh (Thẳng + Nghiêng) | Quay 3s */}
+        {singlePoseMode !== "side" && (
+          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              disabled={isCapturing || Boolean(pendingFrontResult)}
+              onClick={() => {
+                setCaptureMode("photo");
+                setDualViewEnabled(false);
+                setPoseStep("front");
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-black transition-all cursor-pointer ${
+                captureMode === "photo" && !dualViewEnabled
+                  ? "bg-white text-slate-950"
+                  : "bg-white/10 text-slate-300 hover:bg-white/20"
+              }`}
+            >
+              <Camera size={12} />
+              <span>1 Ảnh (Nhanh)</span>
+            </button>
+            <button
+              type="button"
+              disabled={isCapturing || Boolean(pendingFrontResult)}
+              onClick={() => {
+                setCaptureMode("photo");
+                setDualViewEnabled(true);
+                setPoseStep("front");
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-black transition-all cursor-pointer ${
+                dualViewEnabled
+                  ? "bg-cyan-400 text-slate-950"
+                  : "bg-white/10 text-slate-300 hover:bg-white/20"
+              }`}
+            >
+              <Sparkles size={12} />
+              <span>2 Ảnh (Thẳng + Nghiêng)</span>
+            </button>
+            <button
+              type="button"
+              disabled={isCapturing || Boolean(pendingFrontResult)}
+              onClick={() => {
+                setCaptureMode("video");
+                setDualViewEnabled(false);
+                setPoseStep("front");
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-black transition-all cursor-pointer ${
+                captureMode === "video"
+                  ? "bg-blue-500 text-white"
+                  : "bg-white/10 text-slate-300 hover:bg-white/20"
+              }`}
+            >
+              <Video size={12} />
+              <span>Quay 3s</span>
+            </button>
+          </div>
+        )}
 
         {/* Main Action Row: Flash | Timer | SHUTTER | Switch Cam */}
         <div className="flex items-center justify-between max-w-md mx-auto">
@@ -560,6 +723,7 @@ export const ZeroStorageCameraModal: React.FC<ZeroStorageCameraModalProps> = ({
 
           {/* Shutter Button */}
           <button
+            id="fv3d-cam-shutter-btn"
             type="button"
             disabled={isStarting || isCapturing || Boolean(cameraError) || countdown !== null}
             onClick={handleTrigger}
