@@ -607,10 +607,49 @@ export const AuthModal: React.FC = () => {
 
   // 6. Handle Google Login với Google OAuth 2.0 Popup chuẩn quốc tế
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+  const [copiedAppLink, setCopiedAppLink] = useState(false);
+
+  const inAppBrowserName = React.useMemo(() => {
+    if (typeof navigator === 'undefined') return null;
+    const ua = navigator.userAgent || '';
+    if (/Zalo/i.test(ua)) return 'Zalo';
+    if (/Messenger|FBAN|FBAV|FB_IAB/i.test(ua)) return 'Facebook / Messenger';
+    if (/Instagram/i.test(ua)) return 'Instagram';
+    if (/BytedanceWebview|musical_ly|TikTok/i.test(ua)) return 'TikTok';
+    if (/Line\/|MicroMessenger/i.test(ua)) return 'In-App Browser';
+    return null;
+  }, []);
+
+  const handleCopyCurrentUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedAppLink(true);
+      window.setTimeout(() => setCopiedAppLink(false), 2500);
+    } catch {
+      // Fallback for restricted WebViews
+      const el = document.createElement('textarea');
+      el.value = window.location.href;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+      setCopiedAppLink(true);
+      window.setTimeout(() => setCopiedAppLink(false), 2500);
+    }
+  };
 
   const handleGoogleLogin = async () => {
     setErrorMessage(null);
     setSuccessMessage(null);
+
+    if (inAppBrowserName) {
+      setErrorMessage(
+        locale === 'en'
+          ? `Google Sign-In is blocked inside ${inAppBrowserName}'s built-in browser. Tap (•••) at the top-right and choose "Open in Safari / Chrome", or sign in with Email & Password below.`
+          : `Google không hỗ trợ đăng nhập trực tiếp trong trình duyệt của ${inAppBrowserName}. Hãy bấm nút (•••) góc trên phải → chọn "Mở bằng Safari / Chrome", hoặc đăng nhập bằng Email & Mật khẩu ở trên.`
+      );
+      return;
+    }
 
     if (!googleClientId || googleClientId.trim() === '') {
       setErrorMessage(t('app.authErrors.GOOGLE_CONFIG_MISSING'));
@@ -1033,6 +1072,25 @@ export const AuthModal: React.FC = () => {
                   </svg>
                   <span>{t('authW1.googleSignIn')}</span>
                 </button>
+
+                {inAppBrowserName && (
+                  <div className="rounded-xl border border-amber-300/90 bg-amber-50/90 px-3 py-2.5 text-[11px] leading-relaxed text-amber-950 flex flex-col gap-2">
+                    <span>
+                      {locale === 'en'
+                        ? `Opening inside ${inAppBrowserName}: Google blocks popup sign-in here. Tap (•••) → "Open in Safari / Chrome" for Google Login & Camera 3D.`
+                        : `Đang mở trong ${inAppBrowserName}: Google chặn popup đăng nhập tại đây. Bấm (•••) góc trên phải → "Mở bằng Safari / Chrome" để dùng Google & Camera 3D mượt nhất.`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyCurrentUrl}
+                      className="self-start px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition-colors cursor-pointer"
+                    >
+                      {copiedAppLink
+                        ? (locale === 'en' ? '✓ Link copied! Paste into Safari/Chrome' : '✓ Đã sao chép link! Dán vào Safari/Chrome')
+                        : (locale === 'en' ? 'Copy link to open in Safari/Chrome' : 'Sao chép link mở bằng Safari/Chrome')}
+                    </button>
+                  </div>
+                )}
               </form>
             )}
 
@@ -1287,6 +1345,23 @@ export const AuthModal: React.FC = () => {
                   </svg>
                   <span>{t('authW1.googleSignUp')}</span>
                 </button>
+
+                {inAppBrowserName && (
+                  <div className="rounded-xl border border-amber-300/90 bg-amber-50/90 px-3 py-2 text-[11px] leading-relaxed text-amber-950 flex items-center justify-between gap-2">
+                    <span>
+                      {locale === 'en'
+                        ? `In ${inAppBrowserName}: open in Safari/Chrome to sign up with Google.`
+                        : `Trong ${inAppBrowserName}: bấm (•••) → Mở bằng Safari/Chrome để dùng Google.`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyCurrentUrl}
+                      className="shrink-0 px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10.5px] cursor-pointer"
+                    >
+                      {copiedAppLink ? '✓ OK' : (locale === 'en' ? 'Copy link' : 'Copy link')}
+                    </button>
+                  </div>
+                )}
               </form>
             )}
 
