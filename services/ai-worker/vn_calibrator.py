@@ -55,6 +55,7 @@ class ResidualBlock(nn.Module):
 
 
 class AnthCalibNet(nn.Module):
+    """Kiến trúc v3 (1 ResidualBlock, tương thích ngược)."""
     def __init__(self, in_dim: int = 15, hidden_dim: int = 64, out_dim: int = 11, dropout: float = 0.15):
         super().__init__()
         self.input_proj = nn.Sequential(
@@ -68,6 +69,36 @@ class AnthCalibNet(nn.Module):
 
     def forward(self, x):
         return self.head(self.res1(self.input_proj(x)))
+
+
+class AnthCalibNetV4(nn.Module):
+    """Kiến trúc v4 (2 ResidualBlocks, Pre-train trên 11 cột chu vi thật ANSUR II -> Fine-tune VN)."""
+    def __init__(self, in_dim: int = 15, hidden_dim: int = 64, out_dim: int = 11, dropout: float = 0.18):
+        super().__init__()
+        self.in_proj = nn.Sequential(
+            nn.Linear(in_dim, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.SiLU(),
+        )
+        self.res1 = ResidualBlock(hidden_dim, dropout=dropout)
+        self.res2 = ResidualBlock(hidden_dim, dropout=dropout)
+        self.head = nn.Linear(hidden_dim, out_dim)
+
+    def forward(self, x):
+        h = self.in_proj(x)
+        h = self.res1(h)
+        h = self.res2(h)
+        return self.head(h)
+
+
+def _build_calib_model(state_dict: Dict[str, Any], in_dim: int, hidden_dim: int, out_dim: int, dropout: float = 0.18) -> nn.Module:
+    if "in_proj.0.weight" in state_dict or "res2.block.0.weight" in state_dict:
+        model: nn.Module = AnthCalibNetV4(in_dim=in_dim, hidden_dim=hidden_dim, out_dim=out_dim, dropout=dropout)
+    else:
+        model = AnthCalibNet(in_dim=in_dim, hidden_dim=hidden_dim, out_dim=out_dim, dropout=dropout)
+    model.load_state_dict(state_dict)
+    model.eval()
+    return model
 
 
 _CACHE: Dict[str, Any] = {
@@ -102,25 +133,24 @@ def load_vn_calibrator(models_dir: str) -> bool:
 
     try:
         ckpt = torch.load(model_path, map_location="cpu", weights_only=False)
-        model_hw = AnthCalibNet(
+        model_hw = _build_calib_model(
+            ckpt["state_dict"],
             in_dim=int(ckpt["in_dim"]),
             hidden_dim=int(ckpt["hidden_dim"]),
             out_dim=int(ckpt["out_dim"]),
+            dropout=0.18,
         )
-        model_hw.load_state_dict(ckpt["state_dict"])
-        model_hw.eval()
 
         model_img = None
         img_cfg = ckpt.get("image_only_head")
         if isinstance(img_cfg, dict) and "state_dict" in img_cfg:
-            model_img = AnthCalibNet(
+            model_img = _build_calib_model(
+                img_cfg["state_dict"],
                 in_dim=int(img_cfg["in_dim"]),
                 hidden_dim=int(img_cfg["hidden_dim"]),
                 out_dim=int(img_cfg["out_dim"]),
                 dropout=0.25,
             )
-            model_img.load_state_dict(img_cfg["state_dict"])
-            model_img.eval()
 
         _CACHE["model_hw"] = model_hw
         _CACHE["model_img"] = model_img
