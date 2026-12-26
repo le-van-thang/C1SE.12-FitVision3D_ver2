@@ -9,11 +9,14 @@ from typing import Dict, Any, Optional
 from pathlib import Path
 import json
 
-# Nạp cấu hình bảng size dùng chung
+# Nạp cấu hình bảng size dùng chung (ưu tiên root/shared/size-charts.json)
 SIZE_CHARTS = {}
-_chart_path = Path(__file__).resolve().parent.parent / "shared" / "size-charts.json"
-if not _chart_path.exists():
-    _chart_path = Path("shared/size-charts.json")
+_candidate_paths = [
+    Path(__file__).resolve().parent.parent.parent / "shared" / "size-charts.json",
+    Path(__file__).resolve().parent.parent / "shared" / "size-charts.json",
+    Path("shared/size-charts.json"),
+]
+_chart_path = next((p for p in _candidate_paths if p.exists()), _candidate_paths[0])
 
 if _chart_path.exists():
     try:
@@ -44,9 +47,14 @@ def recommend_garment_sizes(
     waist = float(meas.get("vong_eo", meas.get("vong_eo_cm", 80.0)))
     inseam = float(meas.get("dai_chan_inseam", meas.get("dai_chan_inseam_cm", 72.0)))
     shoulder = float(meas.get("rong_vai", meas.get("rong_vai_cm", 0.0)))
-    hips = float(meas.get("vong_mong", meas.get("vong_mong_cm", 0.0)))
+    hips = float(
+        meas.get(
+            "vong_hong",
+            meas.get("vong_hong_cm", meas.get("vong_mong", meas.get("vong_mong_cm", 0.0))),
+        )
+    )
 
-    is_female = (gender == "female")
+    is_female = str(gender or "").strip().lower() in ("female", "nu", "nữ", "f")
     table = SIZE_CHARTS.get("women", {}) if is_female else SIZE_CHARTS.get("men", {})
     top_rows = table.get("topwear", [])
     bottom_rows = table.get("bottomwear", [])

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-side_view_calibrator.py — Trích xuất độ dày cơ thể trước-sau từ ảnh góc nghiêng 90° (Side-View)
-và hiệu chỉnh hình học vòng Ngực / Eo / Mông theo công thức Elip Ramanujan.
+side_view_calibrator.py — Trích xuất tỷ lệ độ dày cơ thể trước-sau từ ảnh góc nghiêng 90° (Side-View)
+bằng OpenCV GrabCut và hiệu chỉnh tuyến tính có kẹp biên an toàn (heuristic) cho vòng Ngực / Eo / Hông.
 
 Thiết kế:
 - Hoạt động 100% tùy chọn: chỉ chạy khi người dùng gửi kèm `side_file`.
 - Dùng OpenCV GrabCut (không cần tải thêm trọng số nặng, chạy ~50-100ms trên RAM, Zero-Retention).
 - Trích xuất 3 tỷ lệ bất biến khoảng cách camera (Depth-to-Height Ratios):
     chest_depth_ratio, waist_depth_ratio, hip_depth_ratio
-- Áp dụng hiệu chỉnh độ dày có giới hạn an toàn (clamped) giúp sửa lỗi đo hụt ở người có vòng bụng nhô.
+- Áp dụng hệ số giảm chấn (damping) khi người dùng đã nhập cân nặng để tránh cộng dồn sai số (double-counting).
 """
 from typing import Any, Dict, Optional, Tuple
 import cv2
@@ -93,9 +93,11 @@ def apply_side_view_refinement(
     side_img_bgr: np.ndarray,
     side_box_xywh: Tuple[float, float, float, float],
     gender: str = "neutral",
+    has_weight: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
-    Hiệu chỉnh độ dày vòng Ngực / Eo / Mông từ ảnh góc nghiêng 90°.
+    Hiệu chỉnh độ dày vòng Ngực / Eo / Hông từ ảnh góc nghiêng 90°.
+    Nếu người dùng đã nhập cân nặng (has_weight=True), giảm hệ số tinh chỉnh để tránh double-counting.
     Trả về (results_updated, side_view_info).
     """
     mask = _extract_side_silhouette(side_img_bgr, side_box_xywh)
@@ -127,24 +129,37 @@ def apply_side_view_refinement(
             "waist_depth_ratio": round(waist_ratio, 4),
         }
 
-    g_key = gender if gender in NORM_RATIOS else "neutral"
+    g_norm = str(gender or "neutral").strip().lower()
+    if g_norm in ("female", "nu", "nữ", "f"):
+        g_key = "female"
+    elif g_norm in ("male", "nam", "m"):
+        g_key = "male"
+    else:
+        g_key = "neutral"
     norms = NORM_RATIOS[g_key]
 
     sd = results.get("so_do_may_mac_cm")
     if not isinstance(sd, dict):
         return results, {"applied": False, "reason": "Thiếu cấu trúc so_do_may_mac_cm."}
 
-    height_cm = float(results.get("thong_so_sinh_trac_hoc", {}).get("chieu_cao_cm") or 165.0)
+    # Đọc đúng key chiều cao từ output của compute_measurements()
+    height_cm = float(
+        sd.get("chieu_cao")
+        or results.get("thong_tin_nhap", {}).get("chieu_cao_cm")
+        or 165.0
+    )
 
-    # Độ chênh lệch độ dày thực tế so với chuẩn (cm) -> ảnh hưởng chu vi theo hệ số Elip ~1.65*delta_d
-    # Giới hạn biên độ an toàn: ngực/mông [-3.5, +4.5] cm, eo/bụng [-4.0, +7.0] cm
-    raw_d_chest = (chest_ratio - norms["chest"]) * height_cm * 1.45
-    raw_d_waist = (waist_ratio - norms["waist"]) * height_cm * 1.65
-    raw_d_hip = (hip_ratio - norms["hip"]) * height_cm * 1.40
+    # Giảm chấn khi đã có cân nặng nhập vào để tránh cộng dồn (double-counting) với tối ưu BMI/AnthCalibNet
+    damp = 0.45 if has_weight else 1.0
+    raw_d_chest = (chest_ratio - norms["chest"]) * height_cm * 1.45 * damp
+    raw_d_waist = (waist_ratio - norms["waist"]) * height_cm * 1.65 * damp
+    raw_d_hip = (hip_ratio - norms["hip"]) * height_cm * 1.40 * damp
 
-    d_chest = float(np.clip(raw_d_chest, -3.5, 4.5))
-    d_waist = float(np.clip(raw_d_waist, -4.0, 7.0))
-    d_hip = float(np.clip(raw_d_hip, -3.5, 4.5))
+    max_cm = 2.5 if has_weight else 4.5
+    max_waist_pos = 3.5 if has_weight else 6.5
+    d_chest = float(np.clip(raw_d_chest, -max_cm, max_cm))
+    d_waist = float(np.clip(raw_d_waist, -3.0 if has_weight else -4.0, max_waist_pos))
+    d_hip = float(np.clip(raw_d_hip, -max_cm, max_cm))
 
     updated_sd = dict(sd)
     updated_sd["vong_nguc"] = round(float(np.clip(float(sd["vong_nguc"]) + d_chest, 60.0, 150.0)), 1)

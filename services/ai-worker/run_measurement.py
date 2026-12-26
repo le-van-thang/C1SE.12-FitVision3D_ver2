@@ -274,12 +274,13 @@ def detect_person(detector, img_input):
 
 
 def extract_3d_mesh(demoer, original_img, box_xywh, device):
-    """Cắt ảnh theo phép biến đổi Affine 512x384 và suy luận vector hình thể betas (1x10)."""
+    """Cắt ảnh theo phép biến đổi Affine 512x384 (hệ màu RGB chuẩn SMPLer-X) và suy luận vector betas (1x10)."""
     from utils.preprocessing import process_bbox, generate_patch_image
 
-    h, w = original_img.shape[:2]
+    img_rgb = cv2.cvtColor(original_img, cv2.COLOR_BGR2RGB)
+    h, w = img_rgb.shape[:2]
     bbox = process_bbox(box_xywh, w, h)
-    img_patch, _, _ = generate_patch_image(original_img, bbox, 1.0, 0.0, False, cfg.input_img_shape)
+    img_patch, _, _ = generate_patch_image(img_rgb, bbox, 1.0, 0.0, False, cfg.input_img_shape)
 
     img_tensor = torch.from_numpy(img_patch.astype(np.float32) / 255.0).permute(2, 0, 1)[None, :, :, :]
     if 'cuda' in device and torch.cuda.is_available():

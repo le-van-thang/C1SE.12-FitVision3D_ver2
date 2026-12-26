@@ -188,10 +188,23 @@ def apply_regional_calibration(
         has_h = height_cm_input is not None and float(height_cm_input) > 0
         has_w = weight_kg_input is not None and float(weight_kg_input) > 0
         has_both_hw = has_h and has_w
+        has_partial_hw = has_h != has_w
 
         g_raw = (gender or "neutral").strip().lower()
-        is_female = 1.0 if g_raw == "female" else 0.0
+        is_female = 1.0 if g_raw in ("female", "nu", "nữ", "f") else 0.0
         smpl_vec = np.array([float(sd[key]) for _, key in METRICS_ORDER], dtype=np.float32)
+
+        # Chặn train-serve skew: nếu chỉ nhập 1 trong 2 (chỉ chiều cao HOẶC chỉ cân nặng),
+        # lưới 3D đã được scale ở compute_measurements() -> tuyệt đối không đẩy vào Head B (vốn train trên img_raw).
+        if has_partial_hw:
+            return results, {
+                "region": "vn_asia",
+                "mode": "partial_hw_bypass",
+                "applied": False,
+                "model_version": "smpler_x_partial_hw",
+                "reason": "Chỉ nhập 1 trong 2 chỉ số (chiều cao hoặc cân nặng): giữ nguyên lưới 3D đã tối ưu để tránh lệch phân phối Head B.",
+                "latency_ms": 0.0,
+            }
 
         ckpt = _CACHE["ckpt"]
         model_hw = _CACHE["model_hw"]

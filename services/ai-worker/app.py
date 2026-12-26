@@ -16,12 +16,14 @@ if hasattr(sys.stderr, "reconfigure"):
 
 import time
 import base64
+import threading
 import numpy as np
 import cv2
 import torch
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 from pathlib import Path
@@ -50,14 +52,17 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Kích hoạt CORS để cho phép các ứng dụng Web/Mobile (React, Flutter, Vue) gọi API
+# Kích hoạt CORS để cho phép các ứng dụng Web/Mobile gọi API (tắt allow_credentials khi wildcard '*')
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
+_GPU_INFERENCE_LOCK = threading.Lock()
 
 # Biến toàn cục lưu trữ mô hình nạp sẵn
 MODELS = {
@@ -134,11 +139,14 @@ async def extract_measurements(
 
     start_time = time.time()
 
-    # Đọc dữ liệu ảnh từ buffer bộ nhớ
+    # Đọc dữ liệu ảnh từ buffer bộ nhớ (giới hạn 25 MB, Zero-Retention)
     try:
         contents = await file.read()
+        if len(contents) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="File ảnh vượt quá giới hạn tối đa 25 MB.")
         nparr = np.frombuffer(contents, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        del contents, nparr
         if img is None:
             raise HTTPException(status_code=400, detail="Không thể giải mã file ảnh gửi lên.")
     except HTTPException:
@@ -146,66 +154,80 @@ async def extract_measurements(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Lỗi đọc file: {str(e)}")
 
+    side_img = None
+    if side_file is not None:
+        try:
+            side_bytes = await side_file.read()
+            if side_bytes and len(side_bytes) <= MAX_UPLOAD_BYTES:
+                side_arr = np.frombuffer(side_bytes, np.uint8)
+                side_img = cv2.imdecode(side_arr, cv2.IMREAD_COLOR)
+                del side_arr
+            del side_bytes
+        except Exception:
+            side_img = None
+
     device = MODELS["device"]
     demoer = MODELS["demoer"]
     detector = MODELS["detector"]
 
+    def _run_measure_pipeline():
+        with _GPU_INFERENCE_LOCK:
+            # 1. Phát hiện người trong ảnh
+            box_xywh = detect_person(detector, img)
+
+            # 2. Cắt ảnh (RGB chuẩn) và hồi quy vector 3D betas
+            betas, _ = extract_3d_mesh(demoer, img, box_xywh, device)
+
+            # 3. Tính toán toàn bộ 13 số đo may mặc ISO 8559-1
+            res_meas = compute_measurements(
+                betas=betas,
+                height_cm_input=height_cm,
+                weight_kg_input=weight_kg,
+                gender=gender or "neutral",
+                device=device
+            )
+
+            # 4. Rẽ nhánh hiệu chỉnh theo Khu vực thể trạng (vn_asia -> AnthCalibNet v3 | international -> SMPLer-X gốc)
+            res_meas, cal_info = apply_regional_calibration(
+                results=res_meas,
+                height_cm_input=height_cm,
+                weight_kg_input=weight_kg,
+                gender=gender or "neutral",
+                region=region,
+                models_dir=MODELS_DIR,
+            )
+
+            # 5. Nếu có gửi kèm ảnh góc nghiêng 90° -> tinh chỉnh độ dày vòng ngực/eo/hông trên RAM (Zero-Retention)
+            if side_img is not None:
+                try:
+                    side_box = detect_person(detector, side_img)
+                    res_meas, side_info = apply_side_view_refinement(
+                        results=res_meas,
+                        side_img_bgr=side_img,
+                        side_box_xywh=side_box,
+                        gender=gender or "neutral",
+                        has_weight=(weight_kg is not None and float(weight_kg) > 0),
+                    )
+                    cal_info["side_view"] = side_info
+                except Exception as side_err:
+                    cal_info["side_view"] = {
+                        "applied": False,
+                        "reason": f"Bỏ qua ảnh nghiêng do lỗi nhận diện: {str(side_err)[:120]}",
+                    }
+            return res_meas, cal_info
+
     try:
-        # 1. Phát hiện người trong ảnh
-        box_xywh = detect_person(detector, img)
-
-        # 2. Cắt ảnh và hồi quy vector 3D betas
-        betas, _ = extract_3d_mesh(demoer, img, box_xywh, device)
-
-        # 3. Tính toán toàn bộ 13 số đo may mặc ISO 8559-1
-        results = compute_measurements(
-            betas=betas,
-            height_cm_input=height_cm,
-            weight_kg_input=weight_kg,
-            gender=gender or "neutral",
-            device=device
-        )
-
-        # 4. Rẽ nhánh hiệu chỉnh theo Khu vực thể trạng (vn_asia -> AnthCalibNet v3 | international -> SMPLer-X gốc)
-        results, calibration_info = apply_regional_calibration(
-            results=results,
-            height_cm_input=height_cm,
-            weight_kg_input=weight_kg,
-            gender=gender or "neutral",
-            region=region,
-            models_dir=MODELS_DIR,
-        )
-
-        # 5. Nếu có gửi kèm ảnh góc nghiêng 90° -> tinh chỉnh độ dày vòng ngực/eo/mông trên RAM (Zero-Retention)
-        if side_file is not None:
-            try:
-                side_bytes = await side_file.read()
-                if side_bytes:
-                    side_arr = np.frombuffer(side_bytes, np.uint8)
-                    side_img = cv2.imdecode(side_arr, cv2.IMREAD_COLOR)
-                    if side_img is not None:
-                        side_box = detect_person(detector, side_img)
-                        results, side_info = apply_side_view_refinement(
-                            results=results,
-                            side_img_bgr=side_img,
-                            side_box_xywh=side_box,
-                            gender=gender or "neutral",
-                        )
-                        calibration_info["side_view"] = side_info
-                        del side_img
-                    del side_arr
-                del side_bytes
-            except Exception as side_err:
-                calibration_info["side_view"] = {
-                    "applied": False,
-                    "reason": f"Bỏ qua ảnh nghiêng do lỗi nhận diện: {str(side_err)[:120]}",
-                }
+        results, calibration_info = await run_in_threadpool(_run_measure_pipeline)
     except InvalidSubjectError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi suy luận AI SMPLer-X: {str(e)}")
+    finally:
+        del img
+        if side_img is not None:
+            del side_img
 
     elapsed_sec = round(time.time() - start_time, 2)
     garment_sizes = recommend_garment_sizes(results, gender=gender)
