@@ -9,14 +9,16 @@ Nâng cấp khoa học so với v3:
    sleeveoutseam, bicepscircumferenceflexed, wristcircumference, thighcircumference,
    calfcircumference, anklecircumference, crotchheight) làm nền giải phẫu thực thụ
    thay vì dùng Ridge sinh số đo giả lập.
-2. So sánh đối chứng công bằng đầy đủ 7 hệ thống trên cùng 3-Fold Stratified CV (Zero Data Leakage):
+2. So sánh đối chứng công bằng đầy đủ 8 hệ thống trên cùng 3-Fold Stratified CV (Zero Data Leakage):
    - (1) SMPLer-X Raw (Chỉ ảnh - Gốc)
-   - (2) AnthCalibNet v4 Head B (Chỉ ảnh - Tự hiệu chuẩn)
+   - (2) AnthCalibNet v4.1 Head B (Chỉ ảnh - 1 Block nhẹ)
    - (3) SMPLer-X + H/W (Physics TTO - Gốc)
-   - (4) Non-Vision Baseline (Chỉ Giới tính + H + W + BMI -> Ridge, bỏ hẳn ảnh)
-   - (5) Constant Bias Offset (SMPLer-X + H/W + độ lệch trung bình)
-   - (6) Ridge Regression thuần (H/W + 11 số đo SMPLer-X -> Ridge, không dùng MLP)
-   - (7) AnthCalibNet v4 Head A (Pre-train chu vi thật ANSUR II -> Fine-tune người Việt)
+   - (4) Non-Vision Ridge (Chỉ Giới tính + H + W + BMI trên VN)
+   - (5) Non-Vision MLP (Pre-train ĐÚNG CÙNG phân bố ANSUR II 50/30/20 -> Fine-tune VN, 0 ảnh)
+   - (6) Constant Bias Offset (SMPLer-X + H/W + độ lệch trung bình)
+   - (7) Ridge Regression thuần (H/W + 11 số đo SMPLer-X -> Ridge, không dùng MLP)
+   - (8) AnthCalibNet v4.1 Head A (Pre-train chu vi thật ANSUR II 50/30/20 -> Fine-tune người Việt)
+   + Kèm kiểm định ý nghĩa thống kê Paired Wilcoxon signed-rank test (#5 vs #8).
 3. Đồng bộ 100% toàn bộ kết quả từ 1 lần chạy tất định (Zero Artifact Drift):
    - results/ablation_summary.csv (kèm Fold Mean ± Std)
    - results/per_metric_comparison.csv
@@ -428,9 +430,21 @@ def main():
         nv_model = Ridge(alpha=5.0).fit(nv_tr, gt[tr_idx])
         oof_non_vision[te_idx] = nv_model.predict(sc_nv.transform(meta[te_idx]))
 
-        # Baseline A2 (Apples-to-Apples): Non-Vision MLP Pre-train 6.068 ANSUR II -> Fine-tune VN (0 ảnh!)
+        # Baseline A2 (100% Apples-to-Apples): Non-Vision MLP Pre-train trên ĐÚNG CÙNG 3.600 mẫu ANSUR II (50% gốc Á + 30% VN-like + 20% wide)
+        rng_nv = np.random.default_rng(SEED + fold)
+        asian_idx_nv = np.where(ansur_asian)[0]
+        vn_like_idx_nv = np.where(
+            (ansur_meta[:, 1] >= 148.0) & (ansur_meta[:, 1] <= 182.0)
+            & (ansur_meta[:, 3] >= 16.0) & (ansur_meta[:, 3] <= 29.0)
+        )[0]
+        all_idx_nv = np.arange(len(ansur_meta))
+        picked_nv = np.concatenate([
+            rng_nv.choice(asian_idx_nv, size=1800, replace=True),
+            rng_nv.choice(vn_like_idx_nv, size=1080, replace=True),
+            rng_nv.choice(all_idx_nv, size=720, replace=True),
+        ])
         m_nv_mlp, sc_nv_mlp, _ = train_calib_head(
-            ansur_meta, ansur_gt11, meta[tr_idx], gt[tr_idx],
+            ansur_meta[picked_nv], ansur_gt11[picked_nv], meta[tr_idx], gt[tr_idx],
             hidden_dim=64, dropout=0.18, pre_epochs=70, ft_epochs=45, ft_lr=7e-4, ft_wd=3e-2,
             seed=2000 + SEED + fold, lightweight=False,
         )
@@ -512,7 +526,7 @@ def main():
 
     summary_rows = []
     res_dict = {}
-    print("\n==================== ABLATION STUDY v4 (15 REAL VN, 3-FOLD STRICT OOF) ====================")
+    print("\n==================== ABLATION STUDY v4.1 (15 REAL VN, 3-FOLD STRICT OOF) ====================")
     print(f"{'Hệ thống':<48} | {'MAE 11 ± Std':>13} | {'MAE 3V':>7} | {'RMSE':>6} | {'MAPE%':>6} | {'<=3cm':>5}")
     print("-" * 104)
     for name, pred, fkey in systems:
@@ -538,6 +552,22 @@ def main():
     h_est_mae = float(np.mean(np.abs(oof_img_hw_est[:, 0] - meta[:, 1])))
     w_est_mae = float(np.mean(np.abs(oof_img_hw_est[:, 1] - meta[:, 2])))
     print(f"\n[Head B Bio Estimator OOF] Height MAE = {h_est_mae:.2f} cm | Weight MAE = {w_est_mae:.2f} kg")
+
+    # Kiểm định ý nghĩa thống kê Paired Wilcoxon signed-rank test: #5 Non-Vision MLP vs #8 Head A v4.1
+    try:
+        from scipy.stats import wilcoxon
+        subj_mae_nv11 = np.mean(np.abs(oof_non_vision_mlp - gt), axis=1)
+        subj_mae_v411 = np.mean(np.abs(oof_hw_mlp - gt), axis=1)
+        subj_mae_nv3 = np.mean(np.abs(oof_non_vision_mlp[:, :3] - gt[:, :3]), axis=1)
+        subj_mae_v43 = np.mean(np.abs(oof_hw_mlp[:, :3] - gt[:, :3]), axis=1)
+        _, p_val_11 = wilcoxon(subj_mae_nv11, subj_mae_v411, alternative="greater")
+        _, p_val_3 = wilcoxon(subj_mae_nv3, subj_mae_v43, alternative="greater")
+        print(
+            f"[Paired Wilcoxon Test: #5 Non-Vision MLP (50/30/20) vs #8 Head A v4.1] "
+            f"p_value (11 metrics) = {p_val_11:.4f} | p_value (3 Main: Chest/Waist/Hip) = {p_val_3:.4f}"
+        )
+    except Exception as w_err:
+        print(f"[Wilcoxon] Bỏ qua kiểm định: {w_err}")
 
     # 1. Xuất ablation_summary.csv
     with open(RESULTS_DIR / "ablation_summary.csv", "w", newline="", encoding="utf-8") as f:

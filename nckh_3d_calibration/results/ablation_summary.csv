@@ -3,7 +3,7 @@ System,MAE_11_cm,Fold_Std_cm,MAE_3Main_cm,RMSE_11_cm,MAPE_pct,Max_Error_cm,Metri
 2. AnthCalibNet v4.1 Head B (Chỉ ảnh - 1 Block),3.417,0.936,6.625,4.774,6.54,14.71,6.93
 3. SMPLer-X + H/W (Physics TTO - Gốc),2.925,0.23,5.484,4.117,5.2,15.0,7.13
 4. Non-Vision Ridge (Chỉ H/W/Gender - 0 ảnh),1.596,0.443,2.287,2.242,3.44,7.4,9.53
-5. Non-Vision MLP (ANSUR II Pretrain - 0 ảnh),1.4,0.223,2.165,2.148,2.87,9.34,9.47
+5. Non-Vision MLP (ANSUR II Pretrain - 0 ảnh),1.371,0.227,2.043,2.189,2.8,9.32,9.73
 6. Constant Bias Offset (SMPLer-X + H/W + Bias),1.391,0.245,1.897,2.115,3.01,8.73,9.6
 7. Ridge Regression thuần (H/W + 11 SMPLer-X),1.473,0.443,1.76,2.133,3.32,7.35,9.33
 8. AnthCalibNet v4.1 Head A (ANSUR II Real + VN),1.177,0.159,1.44,1.941,2.54,9.39,9.73

@@ -149,16 +149,28 @@ def apply_side_view_refinement(
         or 165.0
     )
 
-    # Giảm chấn khi đã có cân nặng nhập vào để tránh cộng dồn (double-counting) với tối ưu BMI/AnthCalibNet
-    damp = 0.45 if has_weight else 1.0
-    raw_d_chest = (chest_ratio - norms["chest"]) * height_cm * 1.45 * damp
-    raw_d_waist = (waist_ratio - norms["waist"]) * height_cm * 1.65 * damp
-    raw_d_hip = (hip_ratio - norms["hip"]) * height_cm * 1.40 * damp
+    # Ưu tiên so trực tiếp với độ dày trục Z thực tế của chính lưới 3D SMPL-X (triệt tiêu double-counting!)
+    mesh_depths = results.get("mesh_depth_ratios")
+    use_mesh_ref = (
+        isinstance(mesh_depths, dict)
+        and all(k in mesh_depths and float(mesh_depths[k]) > 0.05 for k in ("chest", "waist", "hip"))
+    )
+    ref_ratios = (
+        {k: float(mesh_depths[k]) for k in ("chest", "waist", "hip")}
+        if use_mesh_ref
+        else norms
+    )
 
-    max_cm = 2.5 if has_weight else 4.5
-    max_waist_pos = 3.5 if has_weight else 6.5
+    # Nếu đã so trực tiếp với độ dày lưới 3D -> chỉ bù phần chênh lệch hình dáng thật (không sợ double-counting BMI)
+    damp = 0.65 if use_mesh_ref else (0.45 if has_weight else 1.0)
+    raw_d_chest = (chest_ratio - ref_ratios["chest"]) * height_cm * 1.45 * damp
+    raw_d_waist = (waist_ratio - ref_ratios["waist"]) * height_cm * 1.65 * damp
+    raw_d_hip = (hip_ratio - ref_ratios["hip"]) * height_cm * 1.40 * damp
+
+    max_cm = 3.0 if (use_mesh_ref or has_weight) else 4.5
+    max_waist_pos = 4.5 if use_mesh_ref else (3.5 if has_weight else 6.5)
     d_chest = float(np.clip(raw_d_chest, -max_cm, max_cm))
-    d_waist = float(np.clip(raw_d_waist, -3.0 if has_weight else -4.0, max_waist_pos))
+    d_waist = float(np.clip(raw_d_waist, -3.5 if use_mesh_ref else (-3.0 if has_weight else -4.0), max_waist_pos))
     d_hip = float(np.clip(raw_d_hip, -max_cm, max_cm))
 
     updated_sd = dict(sd)

@@ -547,6 +547,24 @@ def compute_measurements(betas, height_cm_input=None, weight_kg_input=None, gend
         except Exception as e:
             print(f"[!] Không thể xuất file 3D mesh: {e}")
 
+    # Tính tỷ lệ bề dày trước-sau (trục Z / chiều cao lưới) tại 3 lát cắt thân trên lưới 3D T-pose
+    # để side_view_calibrator.py so trực tiếp (side_ratio - mesh_depth_ratio), triệt tiêu double-counting
+    mesh_depth_ratios = {}
+    try:
+        verts_np = vertices[0].detach().cpu().numpy()  # (10475, 3): X ngang, Y cao, Z trước-sau
+        y_min_v, y_max_v = float(verts_np[:, 1].min()), float(verts_np[:, 1].max())
+        mesh_h_v = max(1e-4, y_max_v - y_min_v)
+        # Chỉ lấy vùng thân (loại bỏ 2 cánh tay dang ngang ở T-pose)
+        torso_mask = np.abs(verts_np[:, 0]) < 0.24
+        y_from_top = (y_max_v - verts_np[:, 1]) / mesh_h_v
+        for k_name, f1, f2 in (("chest", 0.24, 0.29), ("waist", 0.39, 0.44), ("hip", 0.50, 0.55)):
+            sl = verts_np[torso_mask & (y_from_top >= f1) & (y_from_top <= f2)]
+            if sl.shape[0] >= 10:
+                z_span = float(sl[:, 2].max() - sl[:, 2].min())
+                mesh_depth_ratios[k_name] = round(z_span / mesh_h_v, 4)
+    except Exception:
+        mesh_depth_ratios = {}
+
     return {
         "thong_tin_nhap": {
             "gioi_tinh": active_gender,
@@ -571,6 +589,7 @@ def compute_measurements(betas, height_cm_input=None, weight_kg_input=None, gend
             "dai_chan_inseam": round(leg_inseam_m * scale_factor * 100.0, 1),
             "can_nang_uoc_tinh_kg": round(float(final_mass_kg), 1)
         },
+        "mesh_depth_ratios": mesh_depth_ratios,
         "smplx_betas": [round(float(x), 5) for x in betas.detach().cpu().numpy().tolist()[0]]
     }
 
