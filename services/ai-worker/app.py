@@ -387,7 +387,7 @@ async def virtual_try_on_2d(
                 for space_id in ("Nymbo/Virtual-Try-On", "yisol/IDM-VTON"):
                     try:
                         with ThreadPoolExecutor(max_workers=1) as pool:
-                            res = pool.submit(_call_idm_space, space_id).result(timeout=22)
+                            res = pool.submit(_call_idm_space, space_id).result(timeout=95)
                         out_p = res[0] if isinstance(res, (list, tuple)) else res
                         if isinstance(out_p, dict):
                             out_p = out_p.get("path") or out_p.get("url")
@@ -400,7 +400,7 @@ async def virtual_try_on_2d(
                             if dec is not None:
                                 return dec, f"huggingface:{space_id}"
                     except FuturesTimeout:
-                        print(f"[TryOn-2D] {space_id} quá 22s -> chuyển tiếp ngay.")
+                        print(f"[TryOn-2D] {space_id} quá 95s -> thử space dự phòng.")
                     except Exception as hf_err:
                         print(f"[TryOn-2D] {space_id}: {hf_err}")
             else:
@@ -420,7 +420,7 @@ async def virtual_try_on_2d(
 
                 try:
                     with ThreadPoolExecutor(max_workers=1) as pool:
-                        res = pool.submit(_call_catvton).result(timeout=25)
+                        res = pool.submit(_call_catvton).result(timeout=95)
                     out_p = res[0] if isinstance(res, (list, tuple)) else res
                     if isinstance(out_p, dict):
                         out_p = out_p.get("path") or out_p.get("url")
@@ -433,19 +433,16 @@ async def virtual_try_on_2d(
                         if dec is not None:
                             return dec, "huggingface:zhengchong/CatVTON"
                 except FuturesTimeout:
-                    print("[TryOn-2D] zhengchong/CatVTON quá 25s -> chuyển sang Kaggle Pose-Aligned Lower Engine.")
+                    print("[TryOn-2D] zhengchong/CatVTON quá 95s.")
                 except Exception as cat_err:
                     print(f"[TryOn-2D] zhengchong/CatVTON: {cat_err}")
         except Exception as e:
             print(f"[TryOn-2D] HF client error: {e}")
 
-        # 3. Dự phòng tự chủ trên Kaggle GPU (Keypoint R-CNN 17 khớp + GPU 1 Diffusion Inpainting)
-        return run_pose_aligned_tryon(
-            person_bgr=p_bgr,
-            garment_bgr=g_bgr,
-            cloth_type=c_type,
-            detector=MODELS.get("detector"),
-            detector_device=MODELS.get("device", "cpu"),
+        # KHÔNG dán ảnh 2D đè giả lên người! Báo rõ ràng để người dùng thử lại hoặc bật local diffusion.
+        raise RuntimeError(
+            "AI Mặc Thử Diffusion (IDM-VTON / CatVTON) đang bận hàng chờ hoặc tạm hết lượt miễn phí. "
+            "Vui lòng bấm thử lại sau 20–30 giây."
         )
 
     with tempfile.TemporaryDirectory(prefix="fv3d_tryon_") as tmpdir:
