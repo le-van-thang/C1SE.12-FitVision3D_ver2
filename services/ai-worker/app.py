@@ -355,8 +355,9 @@ async def virtual_try_on_2d(
             except Exception as colab_err:
                 print(f"[TryOn-2D] Colab fallback: {colab_err}")
 
-        # 2. Open-source Diffusion Try-On qua Hugging Face ZeroGPU (IDM-VTON / Virtual-Try-On)
+        # 2. Open-source Diffusion Try-On qua Hugging Face ZeroGPU (IDM-VTON / Virtual-Try-On, giới hạn chờ tối đa 22s/space)
         try:
+            from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
             from gradio_client import Client, handle_file
 
             garment_desc_map = {
@@ -366,19 +367,24 @@ async def virtual_try_on_2d(
             }
             garment_des = garment_desc_map.get(c_type, "Fashion garment")
 
+            def _call_hf_space(sid: str):
+                cl = Client(sid, token=hf_token)
+                return cl.predict(
+                    dict={"background": handle_file(p_path), "layers": [], "composite": None},
+                    garm_img=handle_file(g_path),
+                    garment_des=garment_des,
+                    is_checked=True,
+                    is_checked_crop=False,
+                    denoise_steps=25,
+                    seed=42,
+                    api_name="/tryon",
+                )
+
             for space_id in ("Nymbo/Virtual-Try-On", "yisol/IDM-VTON"):
                 try:
-                    client = Client(space_id, token=hf_token)
-                    res = client.predict(
-                        dict={"background": handle_file(p_path), "layers": [], "composite": None},
-                        garm_img=handle_file(g_path),
-                        garment_des=garment_des,
-                        is_checked=True,
-                        is_checked_crop=False,
-                        denoise_steps=30,
-                        seed=42,
-                        api_name="/tryon",
-                    )
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        fut = pool.submit(_call_hf_space, space_id)
+                        res = fut.result(timeout=22)
                     out_p = res[0] if isinstance(res, (list, tuple)) else res
                     if isinstance(out_p, dict):
                         out_p = out_p.get("path") or out_p.get("url")
@@ -390,6 +396,8 @@ async def virtual_try_on_2d(
                             pass
                         if dec is not None:
                             return dec, f"huggingface:{space_id}"
+                except FuturesTimeout:
+                    print(f"[TryOn-2D] {space_id} quá 22s -> chuyển tiếp ngay.")
                 except Exception as hf_err:
                     print(f"[TryOn-2D] {space_id}: {hf_err}")
         except Exception as e:

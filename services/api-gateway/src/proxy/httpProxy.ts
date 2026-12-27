@@ -3,11 +3,15 @@ import https from 'node:https';
 import type { Request, Response } from 'express';
 import { ErrorCode } from '@fitvision3d/shared-contracts';
 
-const PROXY_TIMEOUT_MS = 35_000;
+const DEFAULT_PROXY_TIMEOUT_MS = 35_000;
+const AI_PROXY_TIMEOUT_MS = 180_000;
 
 export function forwardHttpRequest(req: Request, res: Response, upstreamBaseUrl: string): void {
   const upstreamUrl = new URL(req.originalUrl, upstreamBaseUrl);
   const client = upstreamUrl.protocol === 'https:' ? https : http;
+  const isHeavyAiRoute =
+    req.originalUrl.includes('/try-on-2d') || req.originalUrl.includes('/measurements/analyze');
+  const timeoutMs = isHeavyAiRoute ? AI_PROXY_TIMEOUT_MS : DEFAULT_PROXY_TIMEOUT_MS;
 
   const headers: http.OutgoingHttpHeaders = {
     ...req.headers,
@@ -22,7 +26,7 @@ export function forwardHttpRequest(req: Request, res: Response, upstreamBaseUrl:
     {
       method: req.method,
       headers,
-      timeout: PROXY_TIMEOUT_MS,
+      timeout: timeoutMs,
     },
     (proxyRes) => {
       if (res.headersSent) return;
