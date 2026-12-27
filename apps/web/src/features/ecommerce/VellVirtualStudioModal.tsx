@@ -329,6 +329,8 @@ function getBestLookFit(userBody: UserBodyProfile, look: StudioOutfitItem) {
   return best;
 }
 
+const EMPTY_PRODUCTS: FashionProduct[] = [];
+
 export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
   isOpen,
   onClose,
@@ -336,7 +338,7 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
   isAuthenticated = false,
   hasBodyProfile = false,
   initialStageMode = 'avatar3d',
-  products = [],
+  products = EMPTY_PRODUCTS,
   initialProduct = null,
   onUpdateGender,
   onOpenSignIn,
@@ -405,9 +407,16 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
   const [showTryOn2DResult, setShowTryOn2DResult] = useState<boolean>(false);
   const [tryOn2DError, setTryOn2DError] = useState<string | null>(null);
 
-  // Sync gender & targeted Shop Room cleanly when opening modal or changing userBody.gender
+  // Sync gender & targeted Shop Room ONLY when opening modal (avoid resetting stageMode on re-renders!)
+  const wasOpenRef = useRef<boolean>(false);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     setStageMode(initialStageMode);
     setStudioGender(userBody.gender === 'female' ? 'female' : 'male');
     if (initialProduct) {
@@ -423,7 +432,7 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
           it.genderTarget === (userBody.gender === 'female' ? 'female' : 'male') ||
           it.genderTarget === 'unisex'
       );
-      const key = preferred?.key || allStudioItems[0]?.key || 'vell-tuxedo';
+      const key = preferred?.key || allStudioItems[0]?.key || 'real-m-oxford';
       setActiveItemKey(key);
       setHistory([key]);
       setHistoryPointer(0);
@@ -1065,10 +1074,10 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
                     stageMode === 'live_ar' ? 'bg-cyan-500 text-slate-950 shadow-sm' : 'text-stone-200 hover:text-white'
                   }`}
-                  title="Gương thử đồ Camera trực tiếp 30 FPS (0đ)"
+                  title="Bật Camera thử đồ trực tiếp theo chuyển động cơ thể (0đ)"
                 >
                   <Camera size={13} />
-                  <span>Gương Live</span>
+                  <span>Thử Camera</span>
                 </button>
                 <button
                   type="button"
