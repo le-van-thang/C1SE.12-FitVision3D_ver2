@@ -133,20 +133,13 @@ export const ImportGarmentPanel: React.FC<ImportGarmentPanelProps> = ({
   const colorAdvice = classifyHexColor(colorHex);
 
   const handleSubmit = () => {
-    const finalName = productName.trim() || 'Trang phục nhập từ Link / Ảnh';
-    // Fallback neutral preview if user only pasted a URL without uploading screenshot yet
-    const fallbackThumb =
-      genderTarget === 'female'
-        ? garmentType === 'full'
-          ? 'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=600&q=80'
-          : garmentType === 'bottom'
-            ? 'https://images.unsplash.com/photo-1541099649105-f69ad21f3246?auto=format&fit=crop&w=600&q=80'
-            : 'https://images.unsplash.com/photo-1564257631407-4deb1f99d992?auto=format&fit=crop&w=600&q=80'
-        : garmentType === 'bottom'
-          ? 'https://images.unsplash.com/photo-1473966968600-fa801b869a1a?auto=format&fit=crop&w=600&q=80'
-          : 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=600&q=80';
-
-    const finalImg = imageDataUrl || fallbackThumb;
+    if (!imageDataUrl) {
+      setStatusMsg(
+        '⚠️ Bạn chưa tải ảnh sản phẩm! Hãy bấm "Chọn ảnh đồ" (từ nút Lưu Ảnh trên Shopee/TikTok) hoặc nhấn Ctrl+V dán ảnh chụp màn hình trước khi mặc thử.'
+      );
+      return;
+    }
+    const finalName = productName.trim() || 'Trang phục tải từ Shopee / TikTok';
 
     onImportComplete({
       key: `custom-${Date.now()}`,
@@ -157,8 +150,8 @@ export const ImportGarmentPanel: React.FC<ImportGarmentPanelProps> = ({
       fitStyle,
       colorHex,
       colorName: colorAdvice.colorName,
-      img: finalImg,
-      thumb: finalImg,
+      img: imageDataUrl,
+      thumb: imageDataUrl,
       fabric: `Form ${fitStyle === 'oversize' ? 'Oversize (Rộng)' : fitStyle === 'slim' ? 'Slim-Fit (Ôm)' : 'Regular (Vừa)'} · Màu ${colorAdvice.colorName}`,
       sourceUrl: urlInput.trim() || undefined,
     });
@@ -362,10 +355,11 @@ export const ImportGarmentPanel: React.FC<ImportGarmentPanelProps> = ({
       <button
         type="button"
         onClick={handleSubmit}
-        className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+        disabled={!imageDataUrl}
+        className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
       >
         <Shirt size={14} />
-        <span>Mặc thử &amp; Gợi ý Size ngay</span>
+        <span>{imageDataUrl ? 'Mặc thử & Gợi ý Size ngay' : 'Vui lòng chọn / dán ảnh áo trước'}</span>
       </button>
     </div>
   );
