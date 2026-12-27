@@ -144,7 +144,7 @@ export const ImportGarmentPanel: React.FC<ImportGarmentPanelProps> = ({
             : 'https://images.unsplash.com/photo-1564257631407-4deb1f99d992?auto=format&fit=crop&w=600&q=80'
         : garmentType === 'bottom'
           ? 'https://images.unsplash.com/photo-1473966968600-fa801b869a1a?auto=format&fit=crop&w=600&q=80'
-          : 'https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=600&q=80';
+          : 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=600&q=80';
 
     const finalImg = imageDataUrl || fallbackThumb;
 

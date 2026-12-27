@@ -356,14 +356,14 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
   const [selectedColorHex, setSelectedColorHex] = useState<string | null>(null);
   const [secondGarment, setSecondGarment] = useState<{ name: string; imgUrl: string; type: 'top' | 'bottom' } | null>(null);
 
-  // Build unified shop catalog: Custom Imported (Shopee/Photo) + Storefront Shop Products + 12 Real Nam/Nữ Catalog + Curated
+  // Build unified shop catalog: Custom Imported (Shopee/Photo) + Storefront Shop Products + 4 Clean Sample Items (Nam: 1 Áo + 1 Quần | Nữ: 1 Áo + 1 Quần)
   const allStudioItems = useMemo(() => {
     const shopItems = products.map(mapProductToStudioItem);
     const realItems: StudioOutfitItem[] = REAL_STUDIO_CATALOG.map((item) => ({
       ...item,
       tryOnFlatImg: item.img,
     }));
-    return [...customGarments, ...shopItems, ...realItems, ...CURATED_STUDIO_LOOKS];
+    return [...customGarments, ...shopItems, ...realItems];
   }, [customGarments, products]);
 
   const shopNames = useMemo(() => {
