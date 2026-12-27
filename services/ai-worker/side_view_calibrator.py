@@ -145,7 +145,7 @@ def apply_side_view_refinement(
     # Đọc đúng key chiều cao từ output của compute_measurements()
     height_cm = float(
         sd.get("chieu_cao")
-        or results.get("thong_tin_nhap", {}).get("chieu_cao_cm")
+        or results.get("thong_tin_nhap", {}).get("chieu_cao_nhap_cm")
         or 165.0
     )
 

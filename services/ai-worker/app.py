@@ -130,7 +130,11 @@ async def extract_measurements(
     Endpoint tiếp nhận ảnh và trích xuất bảng số đo may mặc 13 thông số ISO 8559-1.
     """
     if MODELS["demoer"] is None:
-        startup_event()
+        def _safe_lazy_startup():
+            with _GPU_INFERENCE_LOCK:
+                if MODELS["demoer"] is None:
+                    startup_event()
+        await run_in_threadpool(_safe_lazy_startup)
     if MODELS["demoer"] is None:
         raise HTTPException(
             status_code=503,

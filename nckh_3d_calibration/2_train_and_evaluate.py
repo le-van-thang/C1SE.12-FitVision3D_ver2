@@ -211,12 +211,12 @@ def build_image_only_pretrain_pairs(
 ):
     """
     Pre-training cho Head B (Image-Only, 12 đầu vào: [gender, 11 img_raw]) dựa trên chu vi thật ANSUR II
-    + phân bố sai số thực tế (img_raw_tr - gt_tr) chỉ tính trên tập train của fold.
+    + phân bố sai số thực tế (img_raw_tr - gt_tr) được kiểm soát chặt biên độ để giữ tương quan giải phẫu.
     """
     rng = np.random.default_rng(seed)
     err_tr = img_raw_train - gt_train
     err_mean = np.mean(err_tr, axis=0)
-    err_std = np.clip(np.std(err_tr, axis=0), 1.0, 10.0)
+    err_std = np.clip(np.std(err_tr, axis=0), 0.8, 5.5)
 
     asian_idx = np.where(ansur_asian)[0]
     vn_like_idx = np.where(
@@ -230,7 +230,7 @@ def build_image_only_pretrain_pairs(
 
     real_gender = ansur_meta[picked, 0:1].copy()
     real_gt = ansur_gt11[picked].copy()
-    noise = rng.normal(loc=err_mean, scale=err_std * 0.85, size=real_gt.shape).astype(np.float32)
+    noise = rng.normal(loc=err_mean, scale=err_std * 0.55, size=real_gt.shape).astype(np.float32)
     sim_img = np.clip(real_gt + noise, 10.0, 175.0).astype(np.float32)
     target_delta = (real_gt - sim_img).astype(np.float32)
 
@@ -256,7 +256,7 @@ class ResidualBlock(nn.Module):
 
 
 class AnthCalibNet(nn.Module):
-    """Giữ nguyên 100% kiến trúc tương thích ngược với services/ai-worker/vn_calibrator.py."""
+    """Kiến trúc v4 (2 ResidualBlocks) dành cho Head A (With-HW, giàu đặc trưng)."""
     def __init__(self, in_dim: int, hidden_dim: int = 64, out_dim: int = 11, dropout: float = 0.15):
         super().__init__()
         self.in_proj = nn.Sequential(
@@ -275,6 +275,23 @@ class AnthCalibNet(nn.Module):
         return self.head(h)
 
 
+class AnthCalibNetLight(nn.Module):
+    """Kiến trúc nhẹ 1 ResidualBlock dành cho Head B (Image-Only) chống overfit trên tập mẫu nhỏ."""
+    def __init__(self, in_dim: int, hidden_dim: int = 48, out_dim: int = 11, dropout: float = 0.25):
+        super().__init__()
+        self.input_proj = nn.Sequential(
+            nn.Linear(in_dim, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.SiLU(),
+            nn.Dropout(dropout),
+        )
+        self.res1 = ResidualBlock(hidden_dim, dropout=dropout)
+        self.head = nn.Linear(hidden_dim, out_dim)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.head(self.res1(self.input_proj(x)))
+
+
 def train_calib_head(
     X_syn: np.ndarray,
     y_syn: np.ndarray,
@@ -289,6 +306,7 @@ def train_calib_head(
     ft_lr: float = 7e-4,
     ft_wd: float = 3e-2,
     seed: int = 42,
+    lightweight: bool = False,
 ):
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -304,7 +322,10 @@ def train_calib_head(
     val_x = torch.from_numpy(scaler.transform(X_real_val).astype(np.float32)) if X_real_val is not None else None
     val_y = torch.from_numpy(y_real_val.astype(np.float32)) if y_real_val is not None else None
 
-    model = AnthCalibNet(in_dim=X_real_tr.shape[1], hidden_dim=hidden_dim, out_dim=y_real_tr.shape[1], dropout=dropout)
+    if lightweight:
+        model: nn.Module = AnthCalibNetLight(in_dim=X_real_tr.shape[1], hidden_dim=hidden_dim, out_dim=y_real_tr.shape[1], dropout=dropout)
+    else:
+        model = AnthCalibNet(in_dim=X_real_tr.shape[1], hidden_dim=hidden_dim, out_dim=y_real_tr.shape[1], dropout=dropout)
     loss_fn = nn.SmoothL1Loss(beta=1.0)
     history = {"train_loss": [], "val_mae": []}
 
@@ -387,24 +408,36 @@ def main():
     n_splits = min(5, max(3, int(np.sum(genders_int == 1))))
     skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=SEED)
 
-    # OOF predictions for ALL 7 systems
+    # OOF predictions for ALL 8 systems (including apples-to-apples Non-Vision ANSUR II Pre-trained MLP!)
     oof_non_vision = np.zeros_like(gt)
+    oof_non_vision_mlp = np.zeros_like(gt)
     oof_bias_only = np.zeros_like(gt)
     oof_ridge_pure = np.zeros_like(gt)
     oof_hw_mlp = np.zeros_like(gt)
     oof_img_mlp = np.zeros_like(gt)
     oof_img_hw_est = np.zeros((len(ids), 2), dtype=np.float32)
 
-    fold_maes = {k: [] for k in ["img_raw", "img_mlp", "smpl_hw", "non_vision", "bias_only", "ridge_pure", "hw_mlp"]}
+    fold_maes = {k: [] for k in ["img_raw", "img_mlp", "smpl_hw", "non_vision", "non_vision_mlp", "bias_only", "ridge_pure", "hw_mlp"]}
     fold_histories_hw = []
 
-    print(f"\n=== ĐÁNH GIÁ {n_splits}-FOLD STRATIFIED CV TRÊN {len(ids)} NGƯỜI VIỆT THẬT (v4 REAL ANSUR II) ===")
+    print(f"\n=== ĐÁNH GIÁ {n_splits}-FOLD STRATIFIED CV TRÊN {len(ids)} NGƯỜI VIỆT THẬT (v4.1 FULL 8-SYSTEM ABLATION) ===")
     for fold, (tr_idx, te_idx) in enumerate(skf.split(X_hw_all, genders_int), start=1):
-        # Baseline A: Non-Vision (chỉ [gender, H, W, BMI] -> Ridge, không cần camera/SMPLer-X)
+        # Baseline A: Non-Vision Ridge (chỉ [gender, H, W, BMI] trên 10 VN)
         sc_nv = StandardScaler()
         nv_tr = sc_nv.fit_transform(meta[tr_idx])
         nv_model = Ridge(alpha=5.0).fit(nv_tr, gt[tr_idx])
         oof_non_vision[te_idx] = nv_model.predict(sc_nv.transform(meta[te_idx]))
+
+        # Baseline A2 (Apples-to-Apples): Non-Vision MLP Pre-train 6.068 ANSUR II -> Fine-tune VN (0 ảnh!)
+        m_nv_mlp, sc_nv_mlp, _ = train_calib_head(
+            ansur_meta, ansur_gt11, meta[tr_idx], gt[tr_idx],
+            hidden_dim=64, dropout=0.18, pre_epochs=70, ft_epochs=45, ft_lr=7e-4, ft_wd=3e-2,
+            seed=2000 + SEED + fold, lightweight=False,
+        )
+        with torch.no_grad():
+            oof_non_vision_mlp[te_idx] = m_nv_mlp(
+                torch.from_numpy(sc_nv_mlp.transform(meta[te_idx]).astype(np.float32))
+            ).numpy()
 
         # Baseline B: Constant Bias Offset trên SMPLer-X + H/W
         mean_bias = np.mean(gt[tr_idx] - smpl[tr_idx], axis=0)
@@ -416,28 +449,30 @@ def main():
         rg_model = Ridge(alpha=10.0).fit(rg_tr, delta_hw_all[tr_idx])
         oof_ridge_pure[te_idx] = smpl[te_idx] + rg_model.predict(sc_rg.transform(X_hw_all[te_idx]))
 
-        # AnthCalibNet v4 Head A (Pre-train trên chu vi THẬT ANSUR II -> Fine-tune VN)
+        # AnthCalibNet v4.1 Head A (2 ResidualBlocks, Pre-train chu vi THẬT ANSUR II -> Fine-tune VN)
         X_syn_hw, d_syn_hw = build_ansur2_pretrain_pairs(
             ansur_meta, ansur_gt11, ansur_asian, smpl[tr_idx], gt[tr_idx], n_samples=3600, seed=SEED + fold
         )
         m_hw, sc_hw, h_hw = train_calib_head(
             X_syn_hw, d_syn_hw, X_hw_all[tr_idx], delta_hw_all[tr_idx],
             X_hw_all[te_idx], delta_hw_all[te_idx],
-            hidden_dim=64, dropout=0.18, pre_epochs=70, ft_epochs=45, ft_lr=7e-4, ft_wd=3e-2, seed=SEED + fold,
+            hidden_dim=64, dropout=0.18, pre_epochs=70, ft_epochs=45, ft_lr=7e-4, ft_wd=3e-2,
+            seed=SEED + fold, lightweight=False,
         )
         fold_histories_hw.append(h_hw)
         with torch.no_grad():
             pred_d_hw = m_hw(torch.from_numpy(sc_hw.transform(X_hw_all[te_idx]).astype(np.float32))).numpy()
         oof_hw_mlp[te_idx] = smpl[te_idx] + pred_d_hw
 
-        # AnthCalibNet v4 Head B (Image-Only, Pre-train trên chu vi THẬT ANSUR II -> Fine-tune VN)
+        # AnthCalibNet v4.1 Head B (1 ResidualBlock nhẹ chống overfit, Image-Only)
         X_syn_img, d_syn_img = build_image_only_pretrain_pairs(
             ansur_meta, ansur_gt11, ansur_asian, img_raw[tr_idx], gt[tr_idx], n_samples=2400, seed=1000 + SEED + fold
         )
         m_img, sc_img, _ = train_calib_head(
             X_syn_img, d_syn_img, X_img_all[tr_idx], delta_img_all[tr_idx],
             X_img_all[te_idx], delta_img_all[te_idx],
-            hidden_dim=48, dropout=0.25, pre_epochs=60, ft_epochs=25, ft_lr=4e-4, ft_wd=5e-2, seed=1000 + SEED + fold,
+            hidden_dim=48, dropout=0.25, pre_epochs=55, ft_epochs=25, ft_lr=4e-4, ft_wd=5e-2,
+            seed=1000 + SEED + fold, lightweight=True,
         )
         with torch.no_grad():
             pred_d_img = m_img(torch.from_numpy(sc_img.transform(X_img_all[te_idx]).astype(np.float32))).numpy()
@@ -453,24 +488,26 @@ def main():
         fold_maes["img_mlp"].append(compute_metrics(oof_img_mlp[te_idx], gt[te_idx])["mae_11"])
         fold_maes["smpl_hw"].append(compute_metrics(smpl[te_idx], gt[te_idx])["mae_11"])
         fold_maes["non_vision"].append(compute_metrics(oof_non_vision[te_idx], gt[te_idx])["mae_11"])
+        fold_maes["non_vision_mlp"].append(compute_metrics(oof_non_vision_mlp[te_idx], gt[te_idx])["mae_11"])
         fold_maes["bias_only"].append(compute_metrics(oof_bias_only[te_idx], gt[te_idx])["mae_11"])
         fold_maes["ridge_pure"].append(compute_metrics(oof_ridge_pure[te_idx], gt[te_idx])["mae_11"])
         fold_maes["hw_mlp"].append(compute_metrics(oof_hw_mlp[te_idx], gt[te_idx])["mae_11"])
 
         print(
-            f"  Fold {fold} | Raw+HW: {fold_maes['smpl_hw'][-1]:.2f} | Non-Vision: {fold_maes['non_vision'][-1]:.2f} "
-            f"| Bias: {fold_maes['bias_only'][-1]:.2f} | Ridge: {fold_maes['ridge_pure'][-1]:.2f} "
-            f"| Head A v4: {fold_maes['hw_mlp'][-1]:.2f} cm | Head B v4: {fold_maes['img_mlp'][-1]:.2f} cm"
+            f"  Fold {fold} | NV-Ridge: {fold_maes['non_vision'][-1]:.2f} | NV-MLP(ANSUR): {fold_maes['non_vision_mlp'][-1]:.2f} "
+            f"| Ridge: {fold_maes['ridge_pure'][-1]:.2f} | Head A v4.1: {fold_maes['hw_mlp'][-1]:.2f} "
+            f"| Head B v4.1: {fold_maes['img_mlp'][-1]:.2f} cm"
         )
 
     systems = [
         ("1. SMPLer-X Raw (Chỉ ảnh - Gốc)", img_raw, "img_raw"),
-        ("2. AnthCalibNet v4 Head B (Chỉ ảnh - 0 nhập)", oof_img_mlp, "img_mlp"),
+        ("2. AnthCalibNet v4.1 Head B (Chỉ ảnh - 1 Block)", oof_img_mlp, "img_mlp"),
         ("3. SMPLer-X + H/W (Physics TTO - Gốc)", smpl, "smpl_hw"),
-        ("4. Non-Vision Baseline (Chỉ H/W/Gender -> Ridge)", oof_non_vision, "non_vision"),
-        ("5. Constant Bias Offset (SMPLer-X + H/W + Bias)", oof_bias_only, "bias_only"),
-        ("6. Ridge Regression thuần (H/W + 11 SMPLer-X)", oof_ridge_pure, "ridge_pure"),
-        ("7. AnthCalibNet v4 Head A (ANSUR II Real + VN)", oof_hw_mlp, "hw_mlp"),
+        ("4. Non-Vision Ridge (Chỉ H/W/Gender - 0 ảnh)", oof_non_vision, "non_vision"),
+        ("5. Non-Vision MLP (ANSUR II Pretrain - 0 ảnh)", oof_non_vision_mlp, "non_vision_mlp"),
+        ("6. Constant Bias Offset (SMPLer-X + H/W + Bias)", oof_bias_only, "bias_only"),
+        ("7. Ridge Regression thuần (H/W + 11 SMPLer-X)", oof_ridge_pure, "ridge_pure"),
+        ("8. AnthCalibNet v4.1 Head A (ANSUR II Real + VN)", oof_hw_mlp, "hw_mlp"),
     ]
 
     summary_rows = []
@@ -510,22 +547,22 @@ def main():
 
     # 2. Xuất per_metric_comparison.csv (đồng bộ 100% với oof_predictions.csv!)
     m_img_raw = res_dict["1. SMPLer-X Raw (Chỉ ảnh - Gốc)"]["per_metric_mae"]
-    m_img_cal = res_dict["2. AnthCalibNet v4 Head B (Chỉ ảnh - 0 nhập)"]["per_metric_mae"]
+    m_img_cal = res_dict["2. AnthCalibNet v4.1 Head B (Chỉ ảnh - 1 Block)"]["per_metric_mae"]
     m_hw_raw = res_dict["3. SMPLer-X + H/W (Physics TTO - Gốc)"]["per_metric_mae"]
-    m_nv = res_dict["4. Non-Vision Baseline (Chỉ H/W/Gender -> Ridge)"]["per_metric_mae"]
-    m_rg = res_dict["6. Ridge Regression thuần (H/W + 11 SMPLer-X)"]["per_metric_mae"]
-    m_hw_cal = res_dict["7. AnthCalibNet v4 Head A (ANSUR II Real + VN)"]["per_metric_mae"]
+    m_nv = res_dict["5. Non-Vision MLP (ANSUR II Pretrain - 0 ảnh)"]["per_metric_mae"]
+    m_rg = res_dict["7. Ridge Regression thuần (H/W + 11 SMPLer-X)"]["per_metric_mae"]
+    m_hw_cal = res_dict["8. AnthCalibNet v4.1 Head A (ANSUR II Real + VN)"]["per_metric_mae"]
 
     with open(RESULTS_DIR / "per_metric_comparison.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow([
             "Metric",
             "Raw_ImageOnly_MAE_cm",
-            "HeadB_ImageOnly_MAE_cm",
+            "HeadB_v41_MAE_cm",
             "Raw_WithHW_MAE_cm",
-            "NonVision_Ridge_MAE_cm",
+            "NonVision_ANSUR_MLP_MAE_cm",
             "Pure_Ridge_MAE_cm",
-            "HeadA_v4_MAE_cm",
+            "HeadA_v41_MAE_cm",
         ])
         for i, lbl in enumerate(METRIC_LABELS_EN):
             w.writerow([
@@ -569,7 +606,8 @@ def main():
     )
     final_img_model, final_img_scaler, _ = train_calib_head(
         X_syn_img_full, d_syn_img_full, X_img_all, delta_img_all,
-        hidden_dim=48, dropout=0.25, pre_epochs=60, ft_epochs=25, ft_lr=4e-4, ft_wd=5e-2, seed=1000 + SEED,
+        hidden_dim=48, dropout=0.25, pre_epochs=55, ft_epochs=25, ft_lr=4e-4, ft_wd=5e-2,
+        seed=1000 + SEED, lightweight=True,
     )
 
     sc_bio_full = StandardScaler()
@@ -579,7 +617,7 @@ def main():
     model_path = MODELS_DIR / "anth_calib_net_vn.pt"
     torch.save(
         {
-            "version": "v4_dual_head_ansur2_real_anatomy_vn",
+            "version": "v4.1_dual_head_ansur2_real_anatomy_vn",
             "region": "vn_asia",
             "metrics": METRICS,
             "state_dict": final_hw_model.state_dict(),
@@ -588,8 +626,8 @@ def main():
             "out_dim": len(METRICS),
             "scaler_mean": [float(v) for v in final_hw_scaler.mean_],
             "scaler_scale": [float(v) for v in final_hw_scaler.scale_],
-            "oof_mae_11_cm": round(res_dict["7. AnthCalibNet v4 Head A (ANSUR II Real + VN)"]["mae_11"], 3),
-            "oof_mae_3main_cm": round(res_dict["7. AnthCalibNet v4 Head A (ANSUR II Real + VN)"]["mae_3_main"], 3),
+            "oof_mae_11_cm": round(res_dict["8. AnthCalibNet v4.1 Head A (ANSUR II Real + VN)"]["mae_11"], 3),
+            "oof_mae_3main_cm": round(res_dict["8. AnthCalibNet v4.1 Head A (ANSUR II Real + VN)"]["mae_3_main"], 3),
             "image_only_head": {
                 "state_dict": final_img_model.state_dict(),
                 "in_dim": int(X_img_all.shape[1]),
@@ -597,8 +635,8 @@ def main():
                 "out_dim": len(METRICS),
                 "scaler_mean": [float(v) for v in final_img_scaler.mean_],
                 "scaler_scale": [float(v) for v in final_img_scaler.scale_],
-                "oof_mae_11_cm": round(res_dict["2. AnthCalibNet v4 Head B (Chỉ ảnh - 0 nhập)"]["mae_11"], 3),
-                "oof_mae_3main_cm": round(res_dict["2. AnthCalibNet v4 Head B (Chỉ ảnh - 0 nhập)"]["mae_3_main"], 3),
+                "oof_mae_11_cm": round(res_dict["2. AnthCalibNet v4.1 Head B (Chỉ ảnh - 1 Block)"]["mae_11"], 3),
+                "oof_mae_3main_cm": round(res_dict["2. AnthCalibNet v4.1 Head B (Chỉ ảnh - 1 Block)"]["mae_3_main"], 3),
                 "bio_estimator": {
                     "scaler_mean": [float(v) for v in sc_bio_full.mean_],
                     "scaler_scale": [float(v) for v in sc_bio_full.scale_],
@@ -645,9 +683,9 @@ def main():
     w_bar = 0.19
     fig, ax = plt.subplots(figsize=(12.5, 5.0), dpi=160)
     ax.bar(x - 1.5 * w_bar, m_hw_raw, width=w_bar, color="#cbd5e1", label=f"SMPLer-X + H/W ({res_dict['3. SMPLer-X + H/W (Physics TTO - Gốc)']['mae_11']:.2f} cm)")
-    ax.bar(x - 0.5 * w_bar, m_nv, width=w_bar, color="#f59e0b", label=f"Non-Vision Ridge ({res_dict['4. Non-Vision Baseline (Chỉ H/W/Gender -> Ridge)']['mae_11']:.2f} cm)")
-    ax.bar(x + 0.5 * w_bar, m_rg, width=w_bar, color="#3b82f6", label=f"Pure Ridge ({res_dict['6. Ridge Regression thuần (H/W + 11 SMPLer-X)']['mae_11']:.2f} cm)")
-    ax.bar(x + 1.5 * w_bar, m_hw_cal, width=w_bar, color="#1e3a5f", label=f"AnthCalibNet v4 ({res_dict['7. AnthCalibNet v4 Head A (ANSUR II Real + VN)']['mae_11']:.2f} cm)")
+    ax.bar(x - 0.5 * w_bar, m_nv, width=w_bar, color="#f59e0b", label=f"Non-Vision ANSUR MLP ({res_dict['5. Non-Vision MLP (ANSUR II Pretrain - 0 ảnh)']['mae_11']:.2f} cm)")
+    ax.bar(x + 0.5 * w_bar, m_rg, width=w_bar, color="#3b82f6", label=f"Pure Ridge ({res_dict['7. Ridge Regression thuần (H/W + 11 SMPLer-X)']['mae_11']:.2f} cm)")
+    ax.bar(x + 1.5 * w_bar, m_hw_cal, width=w_bar, color="#1e3a5f", label=f"AnthCalibNet v4.1 ({res_dict['8. AnthCalibNet v4.1 Head A (ANSUR II Real + VN)']['mae_11']:.2f} cm)")
     ax.axhline(3.0, color="#c0392b", linestyle="--", linewidth=1.1, label="Target Threshold (3.0 cm)")
     ax.set_xticks(x)
     ax.set_xticklabels(METRIC_LABELS_EN, rotation=20, ha="right", fontsize=9.5)

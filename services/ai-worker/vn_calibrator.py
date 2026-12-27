@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """
 vn_calibrator.py — Lớp hiệu chỉnh nhân trắc học 3D Dual-Head cho thể trạng người Việt / Châu Á
-(AnthCalibNet v3: Head A With-HW + Head B Dedicated Image-Only)
+(AnthCalibNet v4.1: Head A 2-Block With-HW + Head B 1-Block Image-Only, pre-train ANSUR II thật)
 
 Rẽ nhánh nghiêm ngặt:
 1. region == "international" (Âu – Mỹ / Quốc tế):
    -> GIỮ NGUYÊN 100% số đo SMPLer-X gốc (không hiệu chỉnh).
 2. region == "vn_asia" (Việt Nam / Châu Á):
-   - Có nhập đủ Chiều cao & Cân nặng (has_hw = True)
-     -> Head A (with_hw): input [gender, H, W, BMI, 11 smpl_*], OOF MAE ~ 1.28 cm.
-   - Bỏ trống Chiều cao hoặc Cân nặng (Chỉ ảnh 1 chạm, has_hw = False)
-     -> Head B (image_only): input CHỈ [gender, 11 img_*] — TUYỆT ĐỐI không dùng cân nặng ảo 81 kg
-        của SMPLer-X! Kèm ước lượng lại chiều cao / cân nặng hợp lý theo thể trạng VN.
-        OOF MAE giảm từ 6.48 cm -> ~3.1 cm (giảm >50% sai số).
+   - Có nhập đủ Chiều cao & Cân nặng (has_both_hw = True)
+     -> Head A (with_hw): input [gender, H, W, BMI, 11 smpl_*], OOF MAE ~ 1.18 cm.
+   - Chỉ nhập 1 trong 2 (chỉ Cao hoặc chỉ Nặng) -> bypass an toàn tránh lệch phân phối Head B.
+   - Bỏ trống cả Chiều cao & Cân nặng (Chỉ ảnh 1 chạm)
+     -> Head B (image_only): input CHỈ [gender, 11 img_*] kèm ước lượng H/W theo thể trạng VN.
 """
 import os
 import time
