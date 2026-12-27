@@ -458,34 +458,56 @@ export async function requestVirtualTryOn2D(params: {
   personDataUrl: string;
   garmentImageUrl: string;
   garmentType: "top" | "bottom" | "full";
+  targetColorHex?: string;
+  secondGarmentImageUrl?: string;
+  secondGarmentType?: "top" | "bottom";
 }): Promise<VirtualTryOn2DResponse> {
   const personBlob = await (await fetch(params.personDataUrl)).blob();
   const fd = new FormData();
   fd.append("person_image", personBlob, "person.png");
 
-  // Resolve relative public asset paths (e.g. /assets/...) to absolute browser origin if needed
-  let resolvedGarmentUrl = params.garmentImageUrl;
-  if (resolvedGarmentUrl.startsWith("/") && typeof window !== "undefined") {
-    resolvedGarmentUrl = `${window.location.origin}${resolvedGarmentUrl}`;
-  }
-
-  // If the garment image is a same-origin / data URL asset, send it directly as a Blob
-  // so the backend ai-worker container doesn't need to fetch localhost:80.
-  if (resolvedGarmentUrl.startsWith("data:image/") || resolvedGarmentUrl.startsWith(window.location.origin)) {
-    try {
-      const gRes = await fetch(resolvedGarmentUrl);
-      if (gRes.ok) {
-        const gBlob = await gRes.blob();
-        fd.append("garment_image", gBlob, "garment.png");
-      }
-    } catch {
-      fd.append("garment_image_url", resolvedGarmentUrl);
+  const appendGarmentField = async (
+    rawUrl: string,
+    fileField: string,
+    urlField: string,
+    fileName: string
+  ) => {
+    let resolved = rawUrl;
+    if (resolved.startsWith("/") && typeof window !== "undefined") {
+      resolved = `${window.location.origin}${resolved}`;
     }
-  } else {
-    fd.append("garment_image_url", resolvedGarmentUrl);
-  }
+    if (resolved.startsWith("data:image/") || (typeof window !== "undefined" && resolved.startsWith(window.location.origin))) {
+      try {
+        const gRes = await fetch(resolved);
+        if (gRes.ok) {
+          const gBlob = await gRes.blob();
+          fd.append(fileField, gBlob, fileName);
+          return;
+        }
+      } catch {
+        // fallback to URL field
+      }
+    }
+    fd.append(urlField, resolved);
+  };
 
+  await appendGarmentField(params.garmentImageUrl, "garment_image", "garment_image_url", "garment.png");
   fd.append("garment_type", params.garmentType);
+
+  if (params.targetColorHex) {
+    fd.append("target_color_hex", params.targetColorHex);
+  }
+  if (params.secondGarmentImageUrl) {
+    await appendGarmentField(
+      params.secondGarmentImageUrl,
+      "second_garment_image",
+      "second_garment_image_url",
+      "second_garment.png"
+    );
+    if (params.secondGarmentType) {
+      fd.append("second_garment_type", params.secondGarmentType);
+    }
+  }
 
   const token = getAccessToken();
   const controller = new AbortController();

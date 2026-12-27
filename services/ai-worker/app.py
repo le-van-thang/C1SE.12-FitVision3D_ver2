@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.join(CURRENT_DIR, 'common'))
 from run_measurement import load_detector, load_smpler_x_model, detect_person, extract_3d_mesh, compute_measurements, InvalidSubjectError
 from vn_calibrator import load_vn_calibrator, apply_regional_calibration, normalize_region
 from side_view_calibrator import apply_side_view_refinement
-from kaggle_tryon_engine import run_pose_aligned_tryon
+from kaggle_tryon_engine import run_pose_aligned_tryon, recolor_garment_lab
 
 app = FastAPI(
     title="AI-Tailor REST API",
@@ -254,20 +254,23 @@ async def extract_measurements(
 @app.post("/api/v1/try-on-2d")
 async def virtual_try_on_2d(
     person_image: UploadFile = File(..., description="Ảnh người dùng toàn thân / bán thân"),
-    garment_image: Optional[UploadFile] = File(None, description="Ảnh sản phẩm (tùy chọn nếu truyền URL)"),
-    garment_image_url: Optional[str] = Form(None, description="URL hoặc data URL ảnh sản phẩm"),
-    garment_type: str = Form("upper", description="Loại trang phục: upper | lower | overall (hoặc top | bottom | full)"),
+    garment_image: Optional[UploadFile] = File(None, description="Ảnh sản phẩm chính (Áo/Quần/Đầm)"),
+    garment_image_url: Optional[str] = Form(None, description="URL hoặc data URL ảnh sản phẩm chính"),
+    garment_type: str = Form("upper", description="Loại trang phục chính: upper | lower | overall (hoặc top | bottom | full)"),
+    target_color_hex: Optional[str] = Form(None, description="Mã màu hex tùy chọn để đổi màu vải CIE-LAB giữ nguyên nếp gấp"),
+    second_garment_image: Optional[UploadFile] = File(None, description="Ảnh sản phẩm thứ 2 (tùy chọn - phối Áo + Quần chéo sàn)"),
+    second_garment_image_url: Optional[str] = Form(None, description="URL hoặc data URL ảnh sản phẩm thứ 2"),
+    second_garment_type: Optional[str] = Form(None, description="Loại trang phục thứ 2: upper | lower"),
 ):
     """
-    Thử đồ AI 2D (CatVTON) với cơ chế Zero-Retention:
-    - Ưu tiên TRYON_COLAB_URL (Google Colab GPU T4) nếu được cấu hình.
-    - Mặc định gọi miễn phí qua Hugging Face Space (zhengchong/CatVTON) bằng gradio_client.
+    Thử đồ AI 2D tự chủ (CatVTON / IDM-VTON / Kaggle GPU Pose-Aligned Engine) với Zero-Retention:
+    - Hỗ trợ đổi màu vải CIE-LAB trước khi mặc thử (1 ảnh Shopee thử được nhiều màu).
+    - Hỗ trợ Chained Multi-Garment Try-On: mặc nối tiếp Áo (Shopee) + Quần (TikTok) trong 1 lần gọi!
     """
     import tempfile
     import requests as http_requests
 
     t0 = time.time()
-    raw_type = (garment_type or "upper").strip().lower()
     cloth_type_map = {
         "top": "upper",
         "upper": "upper",
@@ -281,105 +284,94 @@ async def virtual_try_on_2d(
         "overall": "overall",
         "dress": "overall",
     }
-    cloth_type = cloth_type_map.get(raw_type, "upper")
 
+    def _map_cloth(raw_t: Optional[str]) -> str:
+        return cloth_type_map.get((raw_t or "upper").strip().lower(), "upper")
+
+    async def _load_garment_bytes(up_file: Optional[UploadFile], url_str: Optional[str]) -> Optional[bytes]:
+        raw_b: Optional[bytes] = None
+        if up_file is not None:
+            raw_b = await up_file.read()
+        if not raw_b and url_str:
+            g_u = url_str.strip()
+            if g_u.startswith("data:image/") and "," in g_u:
+                raw_b = base64.b64decode(g_u.split(",", 1)[1])
+            elif g_u.startswith("http://") or g_u.startswith("https://"):
+                resp = http_requests.get(g_u, timeout=15)
+                resp.raise_for_status()
+                raw_b = resp.content
+        return raw_b
+
+    cloth_type = _map_cloth(garment_type)
     person_bytes = await person_image.read()
     if not person_bytes:
         raise HTTPException(status_code=400, detail="Thiếu dữ liệu ảnh người dùng.")
 
-    garment_bytes: Optional[bytes] = None
-    if garment_image is not None:
-        garment_bytes = await garment_image.read()
-
-    if not garment_bytes and garment_image_url:
-        g_url = garment_image_url.strip()
-        if g_url.startswith("data:image/") and "," in g_url:
-            try:
-                garment_bytes = base64.b64decode(g_url.split(",", 1)[1])
-            except Exception:
-                raise HTTPException(status_code=400, detail="Data URL ảnh sản phẩm không hợp lệ.")
-        elif g_url.startswith("http://") or g_url.startswith("https://"):
-            try:
-                resp = http_requests.get(g_url, timeout=15)
-                resp.raise_for_status()
-                garment_bytes = resp.content
-            except Exception as e:
-                raise HTTPException(status_code=400, detail=f"Không tải được ảnh sản phẩm từ URL: {str(e)}")
-
+    try:
+        garment_bytes = await _load_garment_bytes(garment_image, garment_image_url)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Không tải được ảnh sản phẩm chính: {str(e)}")
     if not garment_bytes:
         raise HTTPException(status_code=400, detail="Thiếu ảnh sản phẩm (garment_image hoặc garment_image_url).")
+
+    second_garment_bytes: Optional[bytes] = None
+    second_cloth_type: Optional[str] = None
+    if second_garment_image is not None or (second_garment_image_url and second_garment_image_url.strip()):
+        try:
+            second_garment_bytes = await _load_garment_bytes(second_garment_image, second_garment_image_url)
+            second_cloth_type = _map_cloth(second_garment_type or ("lower" if cloth_type == "upper" else "upper"))
+        except Exception as e:
+            print(f"[TryOn-2D] Bỏ qua món thứ 2 do lỗi tải ảnh: {e}")
 
     colab_url = os.environ.get("TRYON_COLAB_URL", "").strip().rstrip("/")
     hf_token = os.environ.get("HF_TOKEN", "").strip() or None
 
-    with tempfile.TemporaryDirectory(prefix="fv3d_tryon_") as tmpdir:
-        person_path = os.path.join(tmpdir, "person.png")
-        garment_path = os.path.join(tmpdir, "garment.png")
+    def _run_single_pass(p_bgr: np.ndarray, g_bgr: np.ndarray, c_type: str, tmpdir: str, tag: str):
+        p_path = os.path.join(tmpdir, f"person_{tag}.png")
+        g_path = os.path.join(tmpdir, f"garment_{tag}.png")
+        cv2.imwrite(p_path, p_bgr)
+        cv2.imwrite(g_path, g_bgr)
 
-        p_arr = np.frombuffer(person_bytes, np.uint8)
-        p_img = cv2.imdecode(p_arr, cv2.IMREAD_COLOR)
-        g_arr = np.frombuffer(garment_bytes, np.uint8)
-        g_img = cv2.imdecode(g_arr, cv2.IMREAD_COLOR)
-        if p_img is None or g_img is None:
-            raise HTTPException(status_code=400, detail="Không thể giải mã ảnh đầu vào.")
-
-        cv2.imwrite(person_path, p_img)
-        cv2.imwrite(garment_path, g_img)
-
-        provider_used = "huggingface:zhengchong/CatVTON"
-        result_b64: Optional[str] = None
-
-        # 1. Nếu có TRYON_COLAB_URL (Google Colab FastAPI server)
+        # 1. External Colab CatVTON server (nếu cấu hình)
         if colab_url:
-            provider_used = "colab:CatVTON"
             try:
-                with open(person_path, "rb") as fp, open(garment_path, "rb") as fg:
+                with open(p_path, "rb") as fp, open(g_path, "rb") as fg:
                     r = http_requests.post(
                         f"{colab_url}/api/v1/try-on-2d",
                         files={
                             "person_image": ("person.png", fp, "image/png"),
                             "garment_image": ("garment.png", fg, "image/png"),
                         },
-                        data={"garment_type": cloth_type},
+                        data={"garment_type": c_type},
                         timeout=150,
                     )
                 if r.ok:
-                    payload = r.json()
-                    if payload.get("result_data_url"):
-                        return {
-                            "status": "success",
-                            "result_data_url": payload["result_data_url"],
-                            "provider": provider_used,
-                            "cloth_type": cloth_type,
-                            "execution_time_ms": int((time.time() - t0) * 1000),
-                        }
-                raise HTTPException(status_code=502, detail=f"Colab Try-On trả về lỗi ({r.status_code}).")
-            except HTTPException:
-                raise
-            except Exception as e:
-                raise HTTPException(status_code=502, detail=f"Không kết nối được TRYON_COLAB_URL: {str(e)}")
+                    d_url = r.json().get("result_data_url", "")
+                    if "," in d_url:
+                        arr = np.frombuffer(base64.b64decode(d_url.split(",", 1)[1]), np.uint8)
+                        dec = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                        if dec is not None:
+                            return dec, "colab:CatVTON"
+            except Exception as colab_err:
+                print(f"[TryOn-2D] Colab fallback: {colab_err}")
 
-        # 2. Mặc định gọi Hugging Face Space (miễn phí ZeroGPU: ưu tiên Nymbo/Virtual-Try-On, dự phòng yisol/IDM-VTON)
+        # 2. Open-source Diffusion Try-On qua Hugging Face ZeroGPU (IDM-VTON / Virtual-Try-On)
         try:
             from gradio_client import Client, handle_file
 
             garment_desc_map = {
-                "upper": "Upper body shirt, polo, or jacket",
-                "lower": "Lower body trousers or pants",
+                "upper": "Upper body shirt, polo, t-shirt, or jacket",
+                "lower": "Lower body trousers, jeans, or pants",
                 "overall": "Full body outfit or dress",
             }
-            garment_des = garment_desc_map.get(cloth_type, "Fashion garment")
-
-            hf_errors: list[str] = []
-            out_path = None
+            garment_des = garment_desc_map.get(c_type, "Fashion garment")
 
             for space_id in ("Nymbo/Virtual-Try-On", "yisol/IDM-VTON"):
                 try:
-                    provider_used = f"huggingface:{space_id}"
                     client = Client(space_id, token=hf_token)
                     res = client.predict(
-                        dict={"background": handle_file(person_path), "layers": [], "composite": None},
-                        garm_img=handle_file(garment_path),
+                        dict={"background": handle_file(p_path), "layers": [], "composite": None},
+                        garm_img=handle_file(g_path),
                         garment_des=garment_des,
                         is_checked=True,
                         is_checked_crop=False,
@@ -387,56 +379,68 @@ async def virtual_try_on_2d(
                         seed=42,
                         api_name="/tryon",
                     )
-                    out_path = res[0] if isinstance(res, (list, tuple)) else res
-                    if isinstance(out_path, dict):
-                        out_path = out_path.get("path") or out_path.get("url")
-                    if out_path and os.path.exists(str(out_path)):
-                        break
-                    out_path = None
+                    out_p = res[0] if isinstance(res, (list, tuple)) else res
+                    if isinstance(out_p, dict):
+                        out_p = out_p.get("path") or out_p.get("url")
+                    if out_p and os.path.exists(str(out_p)):
+                        dec = cv2.imread(str(out_p), cv2.IMREAD_COLOR)
+                        try:
+                            os.remove(str(out_p))
+                        except OSError:
+                            pass
+                        if dec is not None:
+                            return dec, f"huggingface:{space_id}"
                 except Exception as hf_err:
-                    err_msg = f"{space_id}: {str(hf_err)}"
-                    print(f"[TryOn-2D] {err_msg}")
-                    hf_errors.append(err_msg)
-
-            if not out_path or not os.path.exists(str(out_path)):
-                raise RuntimeError(" | ".join(hf_errors) or "Không nhận được file ảnh kết quả từ Hugging Face Space.")
-
-            try:
-                with open(str(out_path), "rb") as f:
-                    result_b64 = base64.b64encode(f.read()).decode("ascii")
-            finally:
-                if os.path.exists(str(out_path)):
-                    try:
-                        os.remove(str(out_path))
-                    except OSError:
-                        pass
+                    print(f"[TryOn-2D] {space_id}: {hf_err}")
         except Exception as e:
-            # 3. Dự phòng thông minh trên chính Kaggle GPU / Local (Keypoint R-CNN 17 khớp + Seamless Blending / GPU 1 Diffusion)
-            print(f"[TryOn-2D] HF Space bận ({e}) -> Chuyển sang Kaggle Local Pose-Aligned HD Engine...")
-            try:
-                out_bgr, local_provider = run_pose_aligned_tryon(
-                    person_bgr=p_img,
-                    garment_bgr=g_img,
-                    cloth_type=cloth_type,
-                    detector=MODELS.get("detector"),
-                    detector_device=MODELS.get("device", "cpu"),
-                )
-                ok_enc, enc_buf = cv2.imencode(".png", out_bgr)
-                if not ok_enc:
-                    raise RuntimeError("Lỗi mã hóa ảnh PNG đầu ra.")
-                result_b64 = base64.b64encode(enc_buf.tobytes()).decode("ascii")
-                provider_used = local_provider
-            except Exception as local_err:
-                raise HTTPException(
-                    status_code=503,
-                    detail=f"Không thể xử lý AI Try-On 2D ({str(local_err)}).",
-                )
+            print(f"[TryOn-2D] HF client error: {e}")
+
+        # 3. Dự phòng tự chủ trên Kaggle GPU (Keypoint R-CNN 17 khớp + GPU 1 Diffusion Inpainting)
+        return run_pose_aligned_tryon(
+            person_bgr=p_bgr,
+            garment_bgr=g_bgr,
+            cloth_type=c_type,
+            detector=MODELS.get("detector"),
+            detector_device=MODELS.get("device", "cpu"),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="fv3d_tryon_") as tmpdir:
+        p_img = cv2.imdecode(np.frombuffer(person_bytes, np.uint8), cv2.IMREAD_COLOR)
+        g_img = cv2.imdecode(np.frombuffer(garment_bytes, np.uint8), cv2.IMREAD_COLOR)
+        if p_img is None or g_img is None:
+            raise HTTPException(status_code=400, detail="Không thể giải mã ảnh đầu vào.")
+
+        # Đổi màu vải CIE-LAB giữ nguyên nếp gấp nếu người dùng chọn màu khác trên app
+        if target_color_hex and target_color_hex.strip():
+            g_img = recolor_garment_lab(g_img, target_color_hex.strip())
+
+        def _exec_tryon_chain():
+            with _GPU_INFERENCE_LOCK:
+                res_bgr, prov = _run_single_pass(p_img, g_img, cloth_type, tmpdir, "pass1")
+                if second_garment_bytes and second_cloth_type:
+                    g2_img = cv2.imdecode(np.frombuffer(second_garment_bytes, np.uint8), cv2.IMREAD_COLOR)
+                    if g2_img is not None:
+                        res_bgr, prov2 = _run_single_pass(res_bgr, g2_img, second_cloth_type, tmpdir, "pass2")
+                        prov = f"{prov} -> {prov2} (Chained 2-Garment)"
+                return res_bgr, prov
+
+        try:
+            out_bgr, provider_used = await run_in_threadpool(_exec_tryon_chain)
+            ok_enc, enc_buf = cv2.imencode(".png", out_bgr)
+            if not ok_enc:
+                raise RuntimeError("Lỗi mã hóa ảnh PNG đầu ra.")
+            result_b64 = base64.b64encode(enc_buf.tobytes()).decode("ascii")
+        except Exception as e:
+            raise HTTPException(status_code=503, detail=f"Không thể xử lý AI Try-On 2D ({str(e)}).")
 
         return {
             "status": "success",
             "result_data_url": f"data:image/png;base64,{result_b64}",
             "provider": provider_used,
             "cloth_type": cloth_type,
+            "chained_second_type": second_cloth_type,
+            "recolored_hex": target_color_hex,
+            "execution_time_seconds": round(time.time() - t0, 2),
             "execution_time_ms": int((time.time() - t0) * 1000),
         }
 

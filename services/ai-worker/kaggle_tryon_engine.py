@@ -24,6 +24,71 @@ def _get_tryon_device() -> str:
     return "cpu"
 
 
+def _hex_to_bgr(hex_color: str) -> Optional[Tuple[int, int, int]]:
+    s = (hex_color or "").strip().lstrip("#")
+    if len(s) != 6:
+        return None
+    try:
+        r = int(s[0:2], 16)
+        g = int(s[2:4], 16)
+        b = int(s[4:6], 16)
+        return (b, g, r)
+    except ValueError:
+        return None
+
+
+def recolor_garment_lab(garment_bgr: np.ndarray, target_hex: Optional[str]) -> np.ndarray:
+    """
+    Đổi màu vải trang phục trong không gian màu CIE-LAB:
+    - Giữ nguyên cấu trúc sáng/tối & nếp gấp vải (kênh L).
+    - Chỉ dịch chuyển sắc độ màu (kênh a, b) trên vùng vải (không đổi màu nền ảnh).
+    """
+    if not target_hex:
+        return garment_bgr
+    bgr = _hex_to_bgr(target_hex)
+    if bgr is None:
+        return garment_bgr
+
+    rgba = _extract_garment_rgba(garment_bgr)
+    h, w = garment_bgr.shape[:2]
+    # Build foreground mask at full original resolution
+    corners = np.array([
+        garment_bgr[0, 0], garment_bgr[0, w - 1],
+        garment_bgr[h - 1, 0], garment_bgr[h - 1, w - 1],
+    ], dtype=np.float32)
+    bg_color = np.median(corners, axis=0)
+    diff = np.linalg.norm(garment_bgr.astype(np.float32) - bg_color, axis=2)
+    bg_cand = (diff < (48.0 if np.all(bg_color > 190) else 28.0)).astype(np.uint8)
+    _, labels = cv2.connectedComponents(bg_cand, connectivity=4)
+    border_labels = (
+        set(np.unique(labels[0, :])) | set(np.unique(labels[-1, :]))
+        | set(np.unique(labels[:, 0])) | set(np.unique(labels[:, -1]))
+    )
+    border_labels.discard(0)
+    fg_mask = np.ones((h, w), dtype=bool)
+    for lbl in border_labels:
+        fg_mask[labels == lbl] = False
+    if float(np.mean(fg_mask)) < 0.12:
+        fg_mask[:, :] = True
+
+    lab = cv2.cvtColor(garment_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+    tgt_px = np.uint8([[list(bgr)]])
+    tgt_lab = cv2.cvtColor(tgt_px, cv2.COLOR_BGR2LAB).astype(np.float32)[0, 0]
+
+    # Blend chroma (a, b) smoothly toward target color while preserving fabric folds in L
+    cur_l = lab[:, :, 0]
+    med_l = float(np.median(cur_l[fg_mask]))
+    l_shift = float(np.clip((tgt_lab[0] - med_l) * 0.62, -95.0, 95.0))
+
+    lab_out = lab.copy()
+    lab_out[:, :, 0][fg_mask] = np.clip(cur_l[fg_mask] + l_shift, 8.0, 248.0)
+    lab_out[:, :, 1][fg_mask] = np.clip(lab[:, :, 1][fg_mask] * 0.18 + tgt_lab[1] * 0.82, 0.0, 255.0)
+    lab_out[:, :, 2][fg_mask] = np.clip(lab[:, :, 2][fg_mask] * 0.18 + tgt_lab[2] * 0.82, 0.0, 255.0)
+
+    del rgba
+    return cv2.cvtColor(lab_out.astype(np.uint8), cv2.COLOR_LAB2BGR)
+
+
 def _extract_garment_rgba(garment_bgr: np.ndarray) -> np.ndarray:
     """
     Tách nền đồng màu / sáng ở viền ảnh sản phẩm (Shopee/Unsplash/Lookbook)

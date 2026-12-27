@@ -78,7 +78,10 @@ $PIP_CMD install -q \
     uvicorn \
     python-multipart \
     pydantic \
-    gradio_client
+    gradio_client \
+    diffusers==0.27.2 \
+    transformers==4.39.3 \
+    accelerate==0.28.0
 
 echo "=== [3/5] Cài đặt MMCV-Full 1.7.1 ==="
 $PIP_CMD install -q https://github.com/camenduru/wheels/releases/download/colab/mmcv_full-1.7.1-cp310-cp310-linux_x86_64.whl

@@ -92,8 +92,8 @@ export const REAL_STUDIO_CATALOG: RealCatalogSeed[] = [
     waist_ease: 5.0,
     colorHex: '#F8FAFC',
     colorName: 'Trắng Sữa',
-    img: 'https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=800&q=80',
-    thumb: 'https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=360&q=80',
+    img: 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=800&q=80',
+    thumb: 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=360&q=80',
     fabric: '100% Cotton Oxford Dệt Nổi Thoáng Khí',
   },
   {
@@ -110,8 +110,8 @@ export const REAL_STUDIO_CATALOG: RealCatalogSeed[] = [
     waist_ease: 4.0,
     colorHex: '#1E3A5F',
     colorName: 'Xanh Navy',
-    img: 'https://images.unsplash.com/photo-1626497764746-6dc36546b388?auto=format&fit=crop&w=800&q=80',
-    thumb: 'https://images.unsplash.com/photo-1626497764746-6dc36546b388?auto=format&fit=crop&w=360&q=80',
+    img: 'https://images.unsplash.com/photo-1586363104862-3a5e2ab60d99?auto=format&fit=crop&w=800&q=80',
+    thumb: 'https://images.unsplash.com/photo-1586363104862-3a5e2ab60d99?auto=format&fit=crop&w=360&q=80',
     fabric: 'Cotton Piqué Mắt Chim Co Giãn 2 Chiều',
   },
   {

@@ -43,6 +43,7 @@ import type { MeshParameter, Measurement } from '@/types/database.types';
 import {
   REAL_STUDIO_CATALOG,
   SIZE_LIST,
+  QUICK_GARMENT_COLORS,
   getGenderGarmentSpecs,
   getFitStyleEaseOffset,
   classifyHexColor,
@@ -50,7 +51,6 @@ import {
   type GarmentFitStyle,
 } from './studioCatalog';
 import { ImportGarmentPanel, type ImportedCustomGarment } from './ImportGarmentPanel';
-import { LiveArTryOnStage } from './LiveArTryOnStage';
 
 export interface VellVirtualStudioModalProps {
   isOpen: boolean;
@@ -67,7 +67,7 @@ export interface VellVirtualStudioModalProps {
   onAddToCart?: (product: FashionProduct, size: string) => void;
 }
 
-type StageMode = 'avatar3d' | 'live_ar' | 'photo' | 'lookbook';
+type StageMode = 'avatar3d' | 'photo' | 'lookbook';
 type StudioTab = 'outfits' | 'body' | 'dna' | 'atelier';
 
 interface StudioOutfitItem {
@@ -349,9 +349,12 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
   const { currentUser } = useAuth();
   const navigate = useNavigate();
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const secondGarmentInputRef = useRef<HTMLInputElement>(null);
 
   const [customGarments, setCustomGarments] = useState<StudioOutfitItem[]>([]);
   const [showImportPanel, setShowImportPanel] = useState<boolean>(false);
+  const [selectedColorHex, setSelectedColorHex] = useState<string | null>(null);
+  const [secondGarment, setSecondGarment] = useState<{ name: string; imgUrl: string; type: 'top' | 'bottom' } | null>(null);
 
   // Build unified shop catalog: Custom Imported (Shopee/Photo) + Storefront Shop Products + 12 Real Nam/Nữ Catalog + Curated
   const allStudioItems = useMemo(() => {
@@ -556,9 +559,9 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
       bodyChestCm: hasBodyProfile ? effectiveUserBody.chest_cm : 88,
       bodyWaistCm: hasBodyProfile ? effectiveUserBody.waist_cm : 74,
       bodyHipCm: hasBodyProfile ? effectiveUserBody.hip_cm : 92,
-      colorHex: currentLook.colorHex,
+      colorHex: selectedColorHex || currentLook.colorHex,
     }),
-    [wearGarment3D, currentLook, activeSize, activeEval.spec, hasBodyProfile, effectiveUserBody]
+    [wearGarment3D, currentLook, activeSize, activeEval.spec, hasBodyProfile, effectiveUserBody, selectedColorHex]
   );
 
   const handleToggleGender = (nextG: 'male' | 'female') => {
@@ -644,13 +647,17 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
     if (!sourceDataUrl || isTryingOn2D) return;
     setIsTryingOn2D(true);
     setTryOn2DError(null);
+    const cacheKey = `${activeItemKey}_${selectedColorHex || 'orig'}_${secondGarment?.name || 'single'}`;
     try {
       const res = await requestVirtualTryOn2D({
         personDataUrl: sourceDataUrl,
         garmentImageUrl: currentLook.img || currentLook.thumb,
         garmentType: currentLook.garment3dType,
+        targetColorHex: selectedColorHex || undefined,
+        secondGarmentImageUrl: secondGarment?.imgUrl,
+        secondGarmentType: secondGarment?.type,
       });
-      setTryOn2DResults((prev) => ({ ...prev, [activeItemKey]: res.resultDataUrl }));
+      setTryOn2DResults((prev) => ({ ...prev, [activeItemKey]: res.resultDataUrl, [cacheKey]: res.resultDataUrl }));
       setShowTryOn2DResult(true);
     } catch (err) {
       setTryOn2DError(
@@ -661,18 +668,26 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
     }
   };
 
-  const handleCaptureFromLiveAr = (personDataUrl: string) => {
-    setUserPhotoName('live-ar-capture.jpg');
-    setCutoutResult({
-      cutoutDataUrl: personDataUrl,
-      originalDataUrl: personDataUrl,
-      foregroundRatio: 0.5,
-      width: 720,
-      height: 960,
-    });
-    setEnableCutout(false);
+  const handleApplyToBody = () => {
     setStageMode('photo');
-    void handleRunTryOn2D(personDataUrl);
+    if (cutoutResult?.originalDataUrl) {
+      void handleRunTryOn2D(cutoutResult.originalDataUrl);
+    }
+  };
+
+  const handleSecondGarmentFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (!dataUrl) return;
+      const nextType: 'top' | 'bottom' = currentLook.garment3dType === 'bottom' ? 'top' : 'bottom';
+      setSecondGarment({
+        name: file.name.replace(/\.[^/.]+$/, '').slice(0, 28) || (nextType === 'bottom' ? 'Quần phối thêm' : 'Áo phối thêm'),
+        imgUrl: dataUrl,
+        type: nextType,
+      });
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleDownloadTryOn2D = () => {
@@ -976,6 +991,100 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                       </span>
                     </div>
                   </div>
+                  {/* Chọn màu vải (Đổi màu AI CIE-LAB) */}
+                  <div className="pt-2 border-t border-white/10 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-stone-300 font-bold">Màu sắc mặc thử</span>
+                      <span className="text-cyan-300 font-bold">
+                        {selectedColorHex ? classifyHexColor(selectedColorHex).colorName : 'Màu gốc ảnh'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedColorHex(null)}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                          selectedColorHex === null
+                            ? 'bg-white text-stone-950 border-white'
+                            : 'bg-white/10 text-stone-300 border-white/20'
+                        }`}
+                      >
+                        Gốc
+                      </button>
+                      {QUICK_GARMENT_COLORS.map((c) => (
+                        <button
+                          key={c.hex}
+                          type="button"
+                          onClick={() => setSelectedColorHex(c.hex)}
+                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center cursor-pointer transition-transform ${
+                            selectedColorHex === c.hex ? 'border-cyan-300 scale-115' : 'border-white/30'
+                          }`}
+                          style={{ backgroundColor: c.hex }}
+                          title={`Đổi màu ${c.name}`}
+                        >
+                          {selectedColorHex === c.hex && (
+                            <Check size={10} className={c.hex === '#F8FAFC' ? 'text-slate-900' : 'text-white'} />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Phối thêm món thứ 2 (Áo Shopee + Quần TikTok mặc cùng lúc) */}
+                  <div className="pt-2 border-t border-white/10 space-y-1.5">
+                    <input
+                      ref={secondGarmentInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => e.target.files?.[0] && handleSecondGarmentFile(e.target.files[0])}
+                    />
+                    {secondGarment ? (
+                      <div className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-cyan-500/15 border border-cyan-400/40">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <img src={secondGarment.imgUrl} alt="" className="w-7 h-7 rounded-lg object-cover shrink-0" />
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-black text-cyan-200 block truncate">
+                              + Phối {secondGarment.type === 'bottom' ? 'Quần' : 'Áo'}: {secondGarment.name}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSecondGarment(null)}
+                          className="p-1 rounded-lg bg-rose-500/80 text-white cursor-pointer shrink-0"
+                          title="Bỏ món phối thêm"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => secondGarmentInputRef.current?.click()}
+                        className="w-full py-1.5 px-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-dashed border-white/25 text-[10px] font-bold text-stone-200 cursor-pointer"
+                      >
+                        + Phối thêm {currentLook.garment3dType === 'bottom' ? 'Áo (Shopee/TikTok)' : 'Quần (TikTok/Shopee)'} mặc cả set
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Nút chính: Áp dụng lên cơ thể (AI Mặc Thật) */}
+                  <button
+                    type="button"
+                    onClick={handleApplyToBody}
+                    disabled={isTryingOn2D}
+                    className="w-full mt-1 py-2 px-3 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 disabled:opacity-60 text-white font-black text-[11px] flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+                  >
+                    <Wand2 size={13} className={isTryingOn2D ? 'animate-spin' : ''} />
+                    <span>
+                      {isTryingOn2D
+                        ? 'AI đang mặc đồ lên cơ thể...'
+                        : secondGarment
+                          ? 'Áp dụng Cả Set lên cơ thể'
+                          : 'Áp dụng lên cơ thể (AI Mặc Thật)'}
+                    </span>
+                  </button>
                 </div>
               )}
 
@@ -1070,24 +1179,13 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStageMode('live_ar')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
-                    stageMode === 'live_ar' ? 'bg-cyan-500 text-slate-950 shadow-sm' : 'text-stone-200 hover:text-white'
-                  }`}
-                  title="Bật Camera thử đồ trực tiếp theo chuyển động cơ thể (0đ)"
-                >
-                  <Camera size={13} />
-                  <span>Thử Camera</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setStageMode('photo')}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
-                    stageMode === 'photo' ? 'bg-emerald-600 text-white shadow-sm' : 'text-stone-200 hover:text-white'
+                    stageMode === 'photo' ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white shadow-sm' : 'text-stone-200 hover:text-white'
                   }`}
                 >
-                  <Scissors size={13} />
-                  <span>{t('virtualStudioW1.modePhoto')}</span>
+                  <Wand2 size={13} />
+                  <span>Mặc Thử AI</span>
                 </button>
                 <button
                   type="button"
@@ -1143,23 +1241,6 @@ export const VellVirtualStudioModal: React.FC<VellVirtualStudioModalProps> = ({
                       <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-full bg-rose-400 inline-block" /> {t('virtualStudioW1.fitTightLegend')}</span>
                     </div>
                   )}
-                </div>
-              )}
-
-              {stageMode === 'live_ar' && (
-                <div className="relative w-full h-full">
-                  <LiveArTryOnStage
-                    garmentName={currentLook.name}
-                    garmentImageUrl={currentLook.tryOnFlatImg || currentLook.img}
-                    garmentType={currentLook.garment3dType}
-                    gender={studioGender}
-                    fitStyle={currentLook.fitStyle}
-                    colorHex={currentLook.colorHex}
-                    recommendedSize={activeSize}
-                    fitPct={activeEval.pct}
-                    hasBodyProfile={hasBodyProfile}
-                    onCaptureForHdTryOn={handleCaptureFromLiveAr}
-                  />
                 </div>
               )}
 
